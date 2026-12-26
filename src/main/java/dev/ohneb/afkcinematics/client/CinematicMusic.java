@@ -80,12 +80,14 @@ public final class CinematicMusic {
     public static void next() { if (manages()) owned.skip = true; }
 
     public static int enabled(boolean enabled) {
-        AfkCinematics.config().music = enabled;
-        boolean saved = AfkCinematics.store().save();
+        var store = AfkCinematics.store();
+        var draft = store.config().copy();
+        draft.music = enabled;
+        boolean saved = store.save(draft);
         var player = Minecraft.getInstance().player;
         if (player != null) {
-            var message = net.minecraft.network.chat.Component.translatable(
-                "ohneb_afk_cinematics." + (!saved ? "save_error" : enabled ? "music.on" : "music.off"));
+            String key = saved ? (enabled ? "music.on" : "music.off") : (store.readable() ? "save_error" : "read_error");
+            var message = net.minecraft.network.chat.Component.translatable("ohneb_afk_cinematics." + key);
             //? if >=26.1 {
             /*player.sendSystemMessage(message);
             *///?} else {
@@ -138,7 +140,7 @@ public final class CinematicMusic {
         }
 
         @Override public void tick() {
-            float target = fading ? 0 : Math.clamp(AfkCinematics.config().musicVolume, 0, 100) / 100F;
+            float target = fading ? 0 : CinematicConfig.PERCENT.clamp(AfkCinematics.config().musicVolume) / 100F;
             volume += Math.clamp(target - volume, -0.05F, 0.025F);
             if (fading && volume == 0) stop();
         }
