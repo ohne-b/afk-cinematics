@@ -3,11 +3,10 @@ package dev.ohneb.afkcinematics.core;
 /** The old and new viewpoints each need an opaque rendered frame before revealing a cut. */
 final class ShotFade {
     static final long DURATION = 220_000_000L;
-    private enum Phase { CLEAR, OUT, DESTINATION, IN }
+    private enum Phase { CLEAR, OUT, COVERED, DESTINATION, IN }
     private Phase phase = Phase.CLEAR;
     private long started, sampled;
     private double from, opacity;
-    private boolean covered;
 
     void sample(long now) {
         sampled = now;
@@ -19,37 +18,34 @@ final class ShotFade {
     }
 
     boolean prepare(long now) {
-        if (phase != Phase.OUT) {
+        if (phase == Phase.CLEAR || phase == Phase.IN) {
             phase = Phase.OUT;
             started = now;
             from = opacity;
-            covered = false;
         }
-        return covered;
+        return phase == Phase.COVERED;
     }
 
-    void swapped(long now) {
+    void swapped() {
         phase = Phase.DESTINATION;
-        sampled = now;
         opacity = 1;
-        covered = false;
     }
 
     void coveredFrame() {
         if (opacity != 1) return;
-        if (phase == Phase.OUT) covered = true;
+        if (phase == Phase.OUT) phase = Phase.COVERED;
         else if (phase == Phase.DESTINATION) reveal(sampled);
     }
 
-    void cancel(long now) { if (phase == Phase.OUT) reveal(now); }
+    void cancel(long now) {
+        if (phase == Phase.OUT || phase == Phase.COVERED) reveal(now);
+    }
 
     private void reveal(long now) {
         phase = Phase.IN;
         started = now;
         from = opacity;
-        covered = false;
     }
 
     double opacity() { return opacity; }
-    void pause(long elapsed) { started += elapsed; sampled += elapsed; }
 }
