@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Steadier tracking and pans on narrow screens, more consistent wide orbits, and better clearance near walls and water. (#69)
+- Keep shots moving through turns and short stalls, follow cast and mount changes immediately, and fall back when wildlife leaves the frame. (#70)
 
 ## 0.1.0-alpha.1
 
