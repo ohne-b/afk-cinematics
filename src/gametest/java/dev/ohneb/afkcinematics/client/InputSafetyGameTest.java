@@ -5,7 +5,10 @@ import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -22,6 +25,17 @@ import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
 @SuppressWarnings("UnstableApiUsage")
 public final class InputSafetyGameTest implements FabricClientGameTest {
+    private static final class ReleaseProbe extends Screen {
+        int releases;
+
+        ReleaseProbe() { super(Component.empty()); }
+
+        @Override public boolean mouseReleased(MouseButtonEvent event) {
+            releases++;
+            return true;
+        }
+    }
+
     @Override public void runTest(ClientGameTestContext context) {
         configure(context);
         try (var world = context.worldBuilder().create()) {
@@ -36,6 +50,22 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             context.waitTicks(20);
+            start(context);
+            mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
+            var screen = context.computeOnClient(client -> {
+                var probe = new ReleaseProbe();
+                AfkCinematics.showScreen(probe);
+                return probe;
+            });
+            try {
+                mouse(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS);
+                mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
+                context.runOnClient(client -> require(screen.releases == 0, "Wake release interrupted a screen drag"));
+                mouse(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE);
+                context.runOnClient(client -> require(screen.releases == 1, "The accepted drag lost its release"));
+            } finally {
+                context.runOnClient(client -> AfkCinematics.showScreen(null));
+            }
             var previousUse = new AtomicReference<InputConstants.Key>();
             context.runOnClient(client -> {
                 previousUse.set(((KeyMappingAccess)client.options.keyUse).afkCinematics$key());
@@ -138,6 +168,30 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 simulateControlClick = true;
             });
             try {
+                //? if <26.1 {
+                manual(context);
+                context.runOnClient(client -> {
+                    var mouse = (dev.ohneb.afkcinematics.testmixin.MouseInvoker)client.mouseHandler;
+                    var remapped = new net.minecraft.client.input.MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 2);
+                    var right = new net.minecraft.client.input.MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, 0);
+                    boolean touchscreen = client.options.touchscreen().get();
+                    try {
+                        client.options.touchscreen().set(true);
+                        mouse.press(AfkCinematics.window(), remapped, InputConstants.PRESS);
+                        mouse.press(AfkCinematics.window(), right, InputConstants.PRESS);
+                        require(client.options.keyUse.isDown(), "Manual touch did not reach Use");
+                        mouse.press(AfkCinematics.window(), remapped, InputConstants.RELEASE);
+                        mouse.press(AfkCinematics.window(), right, InputConstants.RELEASE);
+                        require(!client.options.keyUse.isDown(), "Overlapping buttons stranded the touchscreen press");
+                        mouse.press(AfkCinematics.window(), right, InputConstants.PRESS);
+                        require(client.options.keyUse.isDown(), "Touch depth swallowed a subsequent press");
+                        mouse.press(AfkCinematics.window(), right, InputConstants.RELEASE);
+                    } finally {
+                        client.options.touchscreen().set(touchscreen);
+                        AfkCinematics.stop();
+                    }
+                });
+                //?}
                 key(context, InputConstants.KEY_LCONTROL, InputConstants.PRESS);
                 // Retain the consumed modifier, but exercise AFK wake behavior rather than manual controls.
                 start(context);

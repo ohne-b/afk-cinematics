@@ -45,6 +45,13 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
             button(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
             button(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS);
             button(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                var mouse = (LegacyMouseInvoker)client.mouseHandler;
+                mouse.press(AfkCinematics.window(), InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.PRESS, 0);
+                require(!client.options.keyPickItem.isDown() && !client.options.keyPickItem.consumeClick(),
+                    "A blocked LEFT release ended the accepted RIGHT touch");
+                mouse.press(AfkCinematics.window(), InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.RELEASE, 0);
+            });
             button(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE);
             context.runOnClient(client -> {
                 require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT)),

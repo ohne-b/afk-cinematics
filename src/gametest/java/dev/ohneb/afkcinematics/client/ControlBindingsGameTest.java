@@ -229,6 +229,24 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
                 heldKey = -1;
             });
             key(context, InputConstants.KEY_W, InputConstants.RELEASE);
+            openingCharacter(context, InputConstants.KEY_U, 'u');
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            key(context, InputConstants.KEY_U, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
+                heldKey = InputConstants.KEY_W;
+            });
+            key(context, InputConstants.KEY_W, InputConstants.PRESS);
+            key(context, InputConstants.KEY_ESCAPE, InputConstants.PRESS);
+            key(context, InputConstants.KEY_ESCAPE, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                KeyMapping.setAll();
+                require(AfkCinematics.screen() == null && !client.options.keyUp.isDown(),
+                    "A key typed after the view ended leaked from chat into gameplay");
+                heldKey = -1;
+            });
+            key(context, InputConstants.KEY_W, InputConstants.RELEASE);
+            start(context);
             openingCharacter(context, InputConstants.KEY_SLASH, '/');
             context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
             context.runOnClient(client -> {

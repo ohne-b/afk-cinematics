@@ -23,6 +23,7 @@ public final class CinematicInput {
     private static final InputState INPUT = new InputState();
     private static InputConstants.Key fishingUse;
     private static ActiveCinematic pendingChat;
+    private static Screen retainedChat;
     private static boolean commandChat;
 
     private CinematicInput() { }
@@ -75,8 +76,9 @@ public final class CinematicInput {
     public static boolean chatting() { return allowsChat(screen()); }
 
     public static void screenChanged(Screen next) {
+        retainedChat = allowsChat(next) ? next : null;
         if (next == null) return;
-        if (!allowsChat(next)) { stop(); return; }
+        if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
         for (var binding : Minecraft.getInstance().options.keyMappings) {
@@ -116,7 +118,8 @@ public final class CinematicInput {
         long token = token(key);
         if (action == InputConstants.RELEASE) return release(key, token);
         var options = Minecraft.getInstance().options;
-        if (chatting()) {
+        // The view can end while this chat stays open. Its typed keys still belong to the screen.
+        if (retainedChat != null && screen() == retainedChat) {
             recordInput();
             if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
             INPUT.consume(token);
