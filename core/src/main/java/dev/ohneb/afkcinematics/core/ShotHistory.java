@@ -1,14 +1,18 @@
 package dev.ohneb.afkcinematics.core;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Random;
 
 /** Remembers started takes, so failed candidates never spend the sequence's variety. */
 final class ShotHistory {
-    private record Take(Scene scene, Shot shot, Pose view) { }
+    private static final int RECENT_VIEWS = 12;
+    private record Take(Scene scene, Shot.Type type, Pose view) { }
     private final List<Take> takes = new ArrayList<>();
-    private int total, lastAnimal = -2;
+    private final EnumMap<Shot.Type, Integer> lastRound = new EnumMap<>(Shot.Type.class);
+    private int total, round, lastAnimal = -2;
     private String lastSpecies = "";
 
     void add(Scene scene, Shot shot) {
@@ -17,24 +21,28 @@ final class ShotHistory {
             lastAnimal = total;
             lastSpecies = scene.animal().species();
         }
-        takes.add(new Take(scene, shot, shot.sample(0)));
-        if (takes.size() > 12) takes.removeFirst();
+        // A repeat starts a new round. Moves skipped by terrain keep their priority.
+        if (lastRound.getOrDefault(shot.type(), -1) == round) round++;
+        lastRound.put(shot.type(), round);
+        takes.add(new Take(scene, shot.type(), shot.sample(0)));
+        if (takes.size() > RECENT_VIEWS) takes.removeFirst();
     }
 
     boolean empty() { return takes.isEmpty(); }
     boolean wildlifeReady() { return total >= 3 && total - lastAnimal >= 5; }
     String lastSpecies() { return lastSpecies; }
-    Shot.Type lastType() { return empty() ? null : takes.getLast().shot().type(); }
+    Shot.Type lastType() { return empty() ? null : takes.getLast().type(); }
+
+    /** Sort by round so the order of equally recent moves stays shuffled. */
+    void prioritize(List<Shot.Type> moves) {
+        Shot.Type last = lastType();
+        moves.sort(Comparator.comparingInt(type -> type == last ? Integer.MAX_VALUE : lastRound.getOrDefault(type, -1)));
+    }
 
     boolean sceneryFirst(int playerShare, Random random) {
         int players = (int)takes.stream().filter(take -> !take.scene().scenery()).count();
         double wanted = (takes.size() + 1) * Math.clamp(playerShare, 0, 100) / 100.0;
         return players + random.nextDouble() >= wanted;
-    }
-
-    int lastUse(Shot.Type type) {
-        for (int i = takes.size() - 1; i >= 0; i--) if (takes.get(i).shot().type() == type) return i;
-        return -1;
     }
 
     double sceneScore(Scene scene) {

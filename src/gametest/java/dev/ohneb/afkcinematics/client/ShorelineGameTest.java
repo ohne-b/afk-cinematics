@@ -6,9 +6,11 @@ import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.block.Block;
@@ -33,7 +35,8 @@ public final class ShorelineGameTest implements FabricClientGameTest {
                 server.setDifficulty(Difficulty.PEACEFUL, true);
                 var player = server.getPlayerList().getPlayers().getFirst();
                 floor(player);
-                BlockPos base = player.blockPosition().below();
+                // Leave room for the deep section above the bottom of the flat world.
+                BlockPos base = player.blockPosition().above(8);
                 origin.set(base.above(8));
                 for (BlockPos block : BlockPos.betweenClosed(base.offset(-26, 0, -26), base.offset(26, 18, 26))) {
                     int y = block.getY() - base.getY();
@@ -41,6 +44,13 @@ public final class ShorelineGameTest implements FabricClientGameTest {
                         && Math.abs(block.getZ() - base.getZ()) < 26;
                     var material = y > 8 ? Blocks.AIR : pool && y > 2 ? Blocks.WATER
                         : y == (pool ? 2 : 8) ? pool ? Blocks.SAND : Blocks.GRASS_BLOCK : Blocks.STONE;
+                    player.level().setBlock(block, material.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                }
+                // A sixteen-block-deep channel in the six-block-deep bay.
+                for (BlockPos block : BlockPos.betweenClosed(base.offset(6, -8, -5), base.offset(22, 2, 9))) {
+                    int x = block.getX() - base.getX(), z = block.getZ() - base.getZ();
+                    boolean wall = x == 6 || x == 22 || z == -5 || z == 9;
+                    var material = wall || block.getY() == base.getY() - 8 ? Blocks.SANDSTONE : Blocks.WATER;
                     player.level().setBlock(block, material.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 }
                 player.teleportTo(base.getX() + 0.5, base.getY() + 9, base.getZ() + 0.5);
@@ -52,6 +62,7 @@ public final class ShorelineGameTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 var geometry = new WorldGeometry(client.level);
                 Pose entry = new Pose(WorldGeometry.point(client.player.getEyePosition()), initial.yaw(), initial.pitch());
+                checkDeepChannel(client.level, geometry, initial.position(), entry, origin.get());
                 boolean ground = false, water = false;
                 for (int probe = 0; probe < Scene.PROBES; probe++) {
                     Scene scene = geometry.scenery(initial.position(), entry, initial.yaw(), probe);
@@ -159,6 +170,34 @@ public final class ShorelineGameTest implements FabricClientGameTest {
         } finally {
             key(context, InputConstants.KEY_SPACE, InputConstants.RELEASE);
             context.runOnClient(client -> { AfkCinematics.stop(); focused = null; checkWaterAudio = false; waterLoop = null; });
+        }
+    }
+
+    private static void checkDeepChannel(ClientLevel level, WorldGeometry geometry, Vec anchor, Pose entry, BlockPos surface) {
+        // Probe 9 points east at a bearing of 45 degrees. All nine columns are over the channel.
+        Scene deep = geometry.scenery(anchor, entry, 45, 9);
+        require(deep != null && deep.kind() == Scene.Kind.WATER && deep.focus().y() < surface.getY() - 12,
+            "The deep channel supplied no view of its floor");
+        WorldGeometry wet = geometry.forScene(deep);
+        Vec eye = deep.vantage();
+        require(wet.clear(eye, eye) && wet.visible(eye, deep.focus()), "The channel view was obstructed");
+        Vec waterline = new Vec(eye.x(), surface.getY() + .75, eye.z());
+        require(!wet.clear(waterline, waterline), "A partially exposed camera passed the submerged volume check");
+        // Block the center and both lateral positions, so the search has to try another row.
+        BlockPos obstruction = BlockPos.containing(WorldGeometry.vector(eye));
+        BlockPos row = new BlockPos(obstruction.getX(), obstruction.getY(), surface.getZ());
+        var barrier = BlockPos.betweenClosed(row.north(3), row.south(7));
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        for (BlockPos block : barrier) require(level.getBlockState(block).is(Blocks.WATER), "Expected a clear channel");
+        try {
+            for (BlockPos block : barrier) level.setBlock(block, Blocks.LAVA.defaultBlockState(), flags);
+            require(!wet.clear(eye, eye), "A lava pocket was counted as surrounding water");
+            Scene other = geometry.scenery(anchor, entry, 45, 9);
+            require(other != null && other.kind() == Scene.Kind.WATER && other.vantage().x() != eye.x()
+                    && wet.clear(other.vantage(), other.vantage()) && wet.visible(other.vantage(), other.focus()),
+                "An obstructed channel lost its clear neighboring views");
+        } finally {
+            for (BlockPos block : barrier) level.setBlock(block, Blocks.WATER.defaultBlockState(), flags);
         }
     }
 

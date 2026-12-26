@@ -2,7 +2,6 @@ package dev.ohneb.afkcinematics.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
@@ -28,7 +27,7 @@ final class FishingSearch {
         types.removeIf(type -> !type.fishingOnly());
         if (types.isEmpty()) types.add(Shot.Type.STILL);
         Collections.shuffle(types, random);
-        types.sort(Comparator.comparingInt(history::lastUse));
+        history.prioritize(types);
     }
 
     boolean exhausted() { return bobber == null || attempt >= types.size() * 6; }
@@ -78,10 +77,7 @@ final class FishingSearch {
             CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(duration);
         Scene scene = new Scene(bobber, start, Scene.Kind.FISHING, 0);
         Geometry environment = geometry.forScene(scene);
-        Shot sightline = new Shot(type, start, shot.control(), shot.end(), bobber, bobber, duration);
-        Shot angler = new Shot(type, start, shot.control(), shot.end(), subject, subject, duration);
-        return environment.valid(shot, start) && environment.valid(sightline, start) && environment.valid(angler, start)
-            ? new ShotPlanner.Plan(shot, scene) : null;
+        return environment.valid(shot, start, bobber, subject) ? new ShotPlanner.Plan(shot, scene) : null;
     }
 
     static double weight(Shot.Type type) { return type == Shot.Type.FLOAT ? .3 : type == Shot.Type.CAST_LINE ? .38 : .45; }

@@ -6,6 +6,7 @@ public record Scene(Vec focus, Vec vantage, Kind kind, double interest, Animal a
     public Scene(Vec focus, Vec vantage, Kind kind, double interest) { this(focus, vantage, kind, interest, null); }
     public enum Kind {
         PLAYER, LANDSCAPE, AERIAL, GROUND, WATER, WILDLIFE, BOAT, MINECART, FLIGHT, FOLLOW, SWIM, RIDE, FISHING, SLEEP;
+        public boolean walking() { return this == FOLLOW || this == RIDE; }
         public boolean travel() { return this == BOAT || this == MINECART || this == FLIGHT || this == FOLLOW || this == SWIM || this == RIDE; }
     }
     public static final int PROBES = 64;

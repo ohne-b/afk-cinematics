@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.mixin;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.WorldGeometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -68,8 +69,8 @@ public abstract class CameraMixin {
         afkCinematics$applied = true;
         afkCinematics$cut = AfkCinematics.cameraCut();
         //?}
-        detached = Minecraft.getInstance().player.getEyePosition().distanceToSqr(
-            pose.position().x(), pose.position().y(), pose.position().z()) >= 0.64;
+        detached = Minecraft.getInstance().player.getEyePosition().distanceTo(WorldGeometry.vector(pose.position()))
+            >= WorldGeometry.DETACH_DISTANCE;
         AfkCinematics.cameraApplied((Camera)(Object)this);
         return true;
     }

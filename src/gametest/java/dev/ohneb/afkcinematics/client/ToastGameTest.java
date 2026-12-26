@@ -39,12 +39,12 @@ public final class ToastGameTest implements FabricClientGameTest {
                 //? if <26.2 {
                 require(Boolean.TRUE.equals(rawHudHidden), "A third-party HUD still sees the raw F1 flag as visible");
                 for (boolean next : new boolean[] {true, false}) {
-                    HudVisibility.render(() -> {
+                    RenderScope.render(() -> {
                         require(client.options.hideGui, "Outer render did not hide mod HUDs");
-                        HudVisibility.input(() -> {
+                        RenderScope.input(() -> {
                             require(client.options.hideGui != next, "Input read the render override");
                             client.options.hideGui = next;
-                            HudVisibility.render(() -> require(client.options.hideGui, "Nested render lost hiding"));
+                            RenderScope.render(() -> require(client.options.hideGui, "Nested render lost hiding"));
                             require(client.options.hideGui == next, "Nested render discarded an F1 change");
                         });
                         require(client.options.hideGui, "Input did not restore the render override");
@@ -79,6 +79,20 @@ public final class ToastGameTest implements FabricClientGameTest {
             context.waitFor(client -> toast.frames > frames);
             context.runOnClient(client -> {
                 require(!effectiveHidden(client), "Disabling Hide HUD left vanilla visibility hidden");
+                //? if <26.2 {
+                AfkCinematics.config().hideHud = true;
+                RenderScope.render(() -> {
+                    require(client.options.hideGui, "The active camera did not hide the HUD");
+                    AfkCinematics.stop();
+                    require(!client.options.hideGui, "The stopped camera kept the HUD hidden for the rest of the frame");
+                });
+                AfkCinematics.config().hideHud = false;
+                //?}
+            });
+            //? if <26.2 {
+            start(context);
+            //?}
+            context.runOnClient(client -> {
                 hide(client, true);
             });
             context.waitTicks(5);
@@ -101,7 +115,7 @@ public final class ToastGameTest implements FabricClientGameTest {
             int beforeExit = context.computeOnClient(client -> toast.frames);
             context.runOnClient(client -> {
                 //? if <26.1 {
-                HudVisibility.render(() -> {
+                RenderScope.render(() -> {
                     var keyboard = (dev.ohneb.afkcinematics.testmixin.KeyboardInvoker)client.keyboardHandler;
                     var f1 = new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_F1, 0, 0);
                     keyboard.press(AfkCinematics.window(), com.mojang.blaze3d.platform.InputConstants.PRESS, f1);

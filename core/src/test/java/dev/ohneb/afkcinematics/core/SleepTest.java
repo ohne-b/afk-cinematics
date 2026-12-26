@@ -58,6 +58,52 @@ class SleepTest {
         assertTrue(quick.sample(3).position().distance(slow.sample(3).position()) < 1e-9);
     }
 
+    @Test void longerSleepsUseDrySceneryOrReturnToTheBed() {
+        for (boolean dryView : new boolean[]{true, false}) {
+            var world = new Geometry() {
+                public boolean clear(Vec a, Vec b, double margin) { return true; }
+                public boolean visible(Vec a, Vec b, double margin) { return true; }
+                public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
+                    if (probe == 0) return new Scene(BED, new Vec(5, 2, 0), Scene.Kind.WATER, 10);
+                    if (dryView && probe == 1) return new Scene(BED, new Vec(-5, 2, 0), Scene.Kind.LANDSCAPE, 5);
+                    return null;
+                }
+            };
+            var config = new CinematicConfig();
+            config.subject = CinematicConfig.Subject.PLAYER;
+            config.motion = CinematicConfig.Motion.STILL;
+            var session = new CinematicSession(BED, new Pose(BED, 0, 0), 0, config, world, new Random(1), Scene.Kind.SLEEP);
+            for (int tick = 0; tick <= 160; tick++) {
+                long now = tick * 50_000_000L;
+                session.tick(now);
+                assertNotNull(session.frame(now));
+                if (tick < 160) assertFalse(session.scenery());
+            }
+            assertEquals(2, session.take());
+            assertEquals(dryView, session.scenery());
+            assertFalse(session.underwater());
+        }
+    }
+
+    @Test void handoffRechecksTheFutureSightlineToTheFootOfTheBed() {
+        var world = new Geometry() {
+            boolean blocked;
+            public boolean clear(Vec a, Vec b, double margin) { return true; }
+            public boolean visible(Vec a, Vec b, double margin) {
+                // Both the center and the opening frame stay clear.
+                return !blocked || b.z() > -.6 || Math.abs(a.x()) < 3.5;
+            }
+        };
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.DOLLY);
+        var session = new CinematicSession(BED, new Pose(BED, 0, 0), 0, config, world, new Random(1), Scene.Kind.SLEEP);
+        session.tick(0);
+        world.blocked = true;
+        assertNull(session.frame(1));
+        assertEquals(0, session.take());
+        assertTrue(session.ended());
+    }
+
     @Test void captureStillValidatesTheWholeSleepingBody() {
         boolean[] blocked = {false};
         Geometry changing = new Geometry() {

@@ -13,33 +13,11 @@ import static dev.ohneb.afkcinematics.client.TestSupport.require;
 final class AmbientWaterChecks {
     private AmbientWaterChecks() { }
 
-    static void drySnapshot(Minecraft client) {
-        if (!FabricLoader.getInstance().isModLoaded("ambientsounds")) return;
-        try {
-            var position = AfkCinematics.class.getDeclaredField("audioPosition");
-            var submerged = AfkCinematics.class.getDeclaredField("audioSubmerged");
-            position.setAccessible(true);
-            submerged.setAccessible(true);
-            Object saved = position.get(null);
-            boolean wasSubmerged = submerged.getBoolean(null);
-            try {
-                var dry = client.player.getEyePosition().add(0, 12, 0);
-                position.set(null, dry);
-                submerged.setBoolean(null, false);
-                require(client.player.isUnderWater(), "Dry snapshot fixture needs a wet player");
-                verify(client, dry);
-            } finally {
-                position.set(null, saved);
-                submerged.setBoolean(null, wasSubmerged);
-            }
-        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
-    }
-
     static void verify(Minecraft client) {
         verify(client, AfkCinematics.showing() ? TestSupport.camera(client).position() : client.player.getEyePosition());
     }
 
-    private static void verify(Minecraft client, net.minecraft.world.phys.Vec3 expectedPosition) {
+    static void verify(Minecraft client, net.minecraft.world.phys.Vec3 expectedPosition) {
         if (!FabricLoader.getInstance().isModLoaded("ambientsounds")) return;
         try {
             require(!AmbientSoundsPlugin.supportedVersion("unknown"), "Unknown AmbientSounds version is enabled");

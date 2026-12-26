@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- Sleep cinematics frame your bed, then nearby scenery during longer waits. Vanilla chat, Leave Bed and sleep timing stay intact; automatic sleep views can be disabled in settings.
+- Steadier tracking and pans on narrow screens, more consistent wide orbits, and better clearance near walls and water. (#69)
+- Keep shots moving through turns and short stalls, follow cast and mount changes immediately, and fall back when wildlife leaves the frame. (#70)
+- Preserve F5 changes during filming, restore the HUD on the exit frame and prevent wake clicks and chat keys from interfering with the next input. (#71)
+- Edit settings with vanilla controls, keep changes through resizing and key bindings, and retry or cancel a failed save. (#72)
+- Start closer to the player, shuffle each round of shots and check scenery throughout the move. Keep passes clear of the player model. (#73)
+- Keep the camera steady through jumps and after screenshots. Frame the whole rider on narrow screens and avoid repeated cuts on sharp turns. (#74)
+- Start a camera view when you enter a bed. Chat and Leave Bed work normally, and you can turn sleep views off in settings. (#68)
 
 ## 0.1.0-alpha.1
 

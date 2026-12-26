@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
+import dev.ohneb.afkcinematics.core.CinematicSession;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.Shot;
@@ -68,7 +68,7 @@ public final class FishingGameTest implements FabricClientGameTest {
                 require(!AfkCinematics.manualControl() && !AfkCinematics.config().automatic,
                     "Fishing start depended on manual mode or the AFK timer");
                 require(AfkCinematics.frameLimit() == 0, "Fishing view overrode normal FPS");
-                AfkCinematics.mouseMoved(2, 1);
+                CinematicInput.mouseMoved(2, 1);
                 require(AfkCinematics.showing(), "Looking around ended fishing");
                 AfkCinematics.config().shots.add(Shot.Type.FLOAT);
             });
@@ -150,29 +150,44 @@ public final class FishingGameTest implements FabricClientGameTest {
                 require(!client.options.keyUse.isDown() && !client.options.keyUse.consumeClick(),
                     "An inactive rod release left use pressed or queued");
                 var token = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT);
-                require(AfkCinematics.suppressed(token), "An inactive release lost rod suppression");
+                require(CinematicInput.suppressed(token), "An inactive release lost rod suppression");
                 focused = true;
                 net.minecraft.client.KeyMapping.set(token, true);
                 net.minecraft.client.KeyMapping.click(token);
                 require(!client.options.keyUse.isDown() && !client.options.keyUse.consumeClick(),
                     "Restoring focus revived the held rod press");
                 mouse.press(AfkCinematics.window(), button, InputConstants.RELEASE);
-                require(!AfkCinematics.suppressed(token), "The active rod release retained suppression");
+                require(!CinematicInput.suppressed(token), "The active rod release retained suppression");
             });
             context.waitTicks(5);
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,
                 "Focus loss dispatched the queued rod press"));
             manual(context);
+            var manualOwner = (CinematicSession)context.computeOnClient(client -> cameraOwner());
+            context.waitFor(client -> manualOwner.fishingView(), 100);
+            context.runOnClient(client -> {
+                // Simulate a removal packet after tick planning but before render extraction.
+                FishingHook hook = client.player.fishing;
+                try {
+                    client.player.fishing = null;
+                    AfkCinematics.cameraFrame(camera(client), 1);
+                    require(cameraOwner() == manualOwner && !manualOwner.fishingView(),
+                        "A rendered frame retained a missing cast or discarded its manual owner");
+                } finally {
+                    client.player.fishing = hook;
+                }
+            });
+            context.waitFor(client -> cameraOwner() == manualOwner && manualOwner.fishingView(), 100);
             context.waitTicks(20);
             click(context);
             context.waitFor(client -> client.player.fishing == null && AfkCinematics.ownsCamera(), 40);
-            context.waitFor(client -> cameraOwner() instanceof dev.ohneb.afkcinematics.core.CinematicSession owner
+            context.waitFor(client -> cameraOwner() instanceof CinematicSession owner
                 && owner.settled() && !owner.fishingView(), 100);
             var holdManual = context.computeOnClient(client -> AfkCinematics.holdForScreenshot());
             click(context);
             context.waitFor(client -> FishingActivity.hook(client.player, client.level) != null, 100);
             context.runOnClient(client -> {
-                require(cameraOwner() instanceof dev.ohneb.afkcinematics.core.CinematicSession owner
+                require(cameraOwner() instanceof CinematicSession owner
                     && owner.capturing() && !owner.fishingView(), "The manual camera adapted before cancellation");
                 AfkCinematics.stop();
                 holdManual.run();

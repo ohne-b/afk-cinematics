@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.mixin;
 
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +13,7 @@ public abstract class GuiMixin {
     //? if >=26.2 {
     /*@Inject(method = "setScreen", at = @At("HEAD"))
     private void afkCinematics$screen(Screen screen, CallbackInfo ci) {
-        AfkCinematics.screenChanged(screen);
+        CinematicInput.screenChanged(screen);
     }
     *///?}
 }

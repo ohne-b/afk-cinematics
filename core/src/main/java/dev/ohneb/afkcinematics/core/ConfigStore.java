@@ -1,61 +1,44 @@
 package dev.ohneb.afkcinematics.core;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
+
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Locale;
 import java.util.EnumSet;
+import java.util.Locale;
 
 public final class ConfigStore {
+    private static final Gson JSON = new GsonBuilder()
+        .registerTypeHierarchyAdapter(Enum.class, (JsonSerializer<Enum<?>>) (value, type, context) ->
+            new JsonPrimitive(value.name().toLowerCase(Locale.ROOT)))
+        .setPrettyPrinting().serializeNulls().create();
+
     private final Path path;
+    private final CinematicConfig config = new CinematicConfig();
     private JsonObject document = new JsonObject();
     private boolean readable = true;
     private String error = "";
-    private final CinematicConfig config = new CinematicConfig();
 
     public ConfigStore(Path path) {
         this.path = path;
-        if (!Files.exists(path)) return;
         try {
+            if (Files.notExists(path)) return;
             document = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-            config.enabled = bool("enabled", true);
-            config.automatic = bool("automatic", true);
-            config.idleSeconds = Math.clamp(integer("idleSeconds", 30), 10, 600);
-            config.motion = enumeration("motion", CinematicConfig.Motion.GENTLE);
-            config.subject = enumeration("subject", CinematicConfig.Subject.MIXED);
-            config.playerShare = Math.clamp(integer("playerShare", 25), 0, 100);
-            config.pace = enumeration("pace", CinematicConfig.Pace.RELAXED);
-            config.transition = enumeration("transition", CinematicConfig.Transition.CUT);
-            config.shots = shots();
-            config.useGameFov = bool("useGameFov", true);
-            config.customFov = Math.clamp(integer("customFov", 90), 30, 140);
-            config.cinematicFps = Math.clamp(integer("cinematicFps", 60), 20, 240);
-            config.hideHud = bool("hideHud", true);
-            config.hidePlayerNames = bool("hidePlayerNames", true);
-            config.letterbox = bool("letterbox", false);
-            config.music = bool("music", false);
-            config.soundtrack = enumeration("soundtrack", CinematicConfig.Soundtrack.GAME);
-            config.musicVolume = Math.clamp(integer("musicVolume", 100), 0, 100);
-            var custom = document.get("customMusic");
-            if (custom != null && custom.isJsonPrimitive() && custom.getAsJsonPrimitive().isString()
-                && custom.getAsString().length() <= 256) config.customMusic = custom.getAsString();
-            config.unfocused = bool("unfocused", false);
-            config.keepChat = bool("keepChat", true);
-            config.wildlife = bool("wildlife", true);
-            config.autoFishing = bool("autoFishing", true);
-            config.autoSleep = bool("autoSleep", true);
-            config.frontTravel = bool("frontTravel", true);
+            read();
         } catch (IOException | RuntimeException exception) {
             readable = false;
             config.enabled = false;
-            error = "Could not read settings; the existing file was preserved.";
+            error = "Could not read settings. The existing file was preserved.";
         }
     }
 
@@ -63,98 +46,160 @@ public final class ConfigStore {
     public boolean readable() { return readable; }
     public String error() { return error; }
 
+    private void read() {
+        config.enabled = bool("enabled", config.enabled);
+        config.automatic = bool("automatic", config.automatic);
+        config.autoFishing = bool("autoFishing", config.autoFishing);
+        config.autoSleep = bool("autoSleep", config.autoSleep);
+        config.frontTravel = bool("frontTravel", config.frontTravel);
+        config.idleSeconds = integer("idleSeconds", config.idleSeconds);
+        config.motion = choice("motion", config.motion);
+        config.subject = choice("subject", config.subject);
+        config.playerShare = integer("playerShare", config.playerShare);
+        config.pace = choice("pace", config.pace);
+        config.transition = choice("transition", config.transition);
+        config.shots = shots();
+        config.useGameFov = bool("useGameFov", config.useGameFov);
+        config.customFov = integer("customFov", config.customFov);
+        config.cinematicFps = integer("cinematicFps", config.cinematicFps);
+        config.hideHud = bool("hideHud", config.hideHud);
+        config.hidePlayerNames = bool("hidePlayerNames", config.hidePlayerNames);
+        config.letterbox = bool("letterbox", config.letterbox);
+        config.music = bool("music", config.music);
+        config.soundtrack = choice("soundtrack", config.soundtrack);
+        config.musicVolume = integer("musicVolume", config.musicVolume);
+        String event = string(document.get("customMusic"));
+        if (event != null && event.length() <= CinematicConfig.MAX_CUSTOM_MUSIC_LENGTH) config.customMusic = event;
+        config.unfocused = bool("unfocused", config.unfocused);
+        config.keepChat = bool("keepChat", config.keepChat);
+        config.wildlife = bool("wildlife", config.wildlife);
+        config.normalize();
+    }
+
     private boolean bool(String key, boolean fallback) {
         var value = document.get(key);
         return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() ? value.getAsBoolean() : fallback;
     }
 
     private int integer(String key, int fallback) {
+        var value = document.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return fallback;
         try {
-            var value = document.get(key);
-            return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()
-                ? value.getAsBigDecimal().intValueExact() : fallback;
-        } catch (ArithmeticException | NumberFormatException exception) { return fallback; }
+            return value.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            return fallback;
+        }
     }
 
-    private <T extends Enum<T>> T enumeration(String key, T fallback) {
+    private static String string(JsonElement value) {
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : null;
+    }
+
+    private <T extends Enum<T>> T choice(String key, T fallback) {
+        T choice = parse(fallback.getDeclaringClass(), string(document.get(key)));
+        return choice == null ? fallback : choice;
+    }
+
+    private static <T extends Enum<T>> T parse(Class<T> type, String value) {
+        if (value == null) return null;
         try {
-            return document.has(key) ? Enum.valueOf(fallback.getDeclaringClass(), document.get(key).getAsString().toUpperCase(Locale.ROOT)) : fallback;
-        } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException exception) { return fallback; }
+            return Enum.valueOf(type, value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
     }
 
     private EnumSet<Shot.Type> shots() {
-        var selected = EnumSet.noneOf(Shot.Type.class);
-        if (document.get("shots") instanceof JsonArray array) {
-            for (var value : array) {
-                try { selected.add(Shot.Type.valueOf(value.getAsString().toUpperCase(Locale.ROOT))); }
-                catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException ignored) { }
-            }
-        }
-        if (selected.isEmpty()) return EnumSet.allOf(Shot.Type.class);
-        var known = EnumSet.allOf(Shot.Type.class);
-        if (document.get("knownShots") instanceof JsonArray catalog) {
-            known.clear();
-            for (var value : catalog) {
-                try { known.add(Shot.Type.valueOf(value.getAsString().toUpperCase(Locale.ROOT))); }
-                catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException ignored) { }
-            }
-        }
-        for (Shot.Type type : Shot.Type.values()) if (!known.contains(type)) selected.add(type);
+        var selected = types("shots");
+        // Only a saved catalog tells us which shots were unavailable in the previous version.
+        if (!selected.isEmpty() && document.get("knownShots") instanceof JsonArray)
+            selected.addAll(EnumSet.complementOf(types("knownShots")));
         return selected;
     }
 
-    public boolean save() {
+    private EnumSet<Shot.Type> types(String key) {
+        var types = EnumSet.noneOf(Shot.Type.class);
+        if (document.get(key) instanceof JsonArray list) {
+            for (var item : list) {
+                Shot.Type type = parse(Shot.Type.class, string(item));
+                if (type != null) types.add(type);
+            }
+        }
+        return types;
+    }
+
+    private JsonObject encode(CinematicConfig snapshot) {
+        var updated = JSON.toJsonTree(snapshot).getAsJsonObject();
+        // The runtime enables a fallback if every selected shot comes from a newer version.
+        // Saving an unrelated setting must preserve both original lists in that case.
+        if (snapshot.shots.size() == Shot.Type.values().length && onlyUnknownShots()) {
+            updated.remove("shots");
+        } else {
+            updated.add("knownShots", JSON.toJsonTree(Shot.Type.values()));
+            keepUnknownShots(updated, "shots");
+            keepUnknownShots(updated, "knownShots");
+        }
+        for (var entry : document.entrySet()) {
+            if (!updated.has(entry.getKey())) updated.add(entry.getKey(), entry.getValue());
+        }
+        return updated;
+    }
+
+    private boolean onlyUnknownShots() {
+        if (!(document.get("shots") instanceof JsonArray existing) || !types("shots").isEmpty()) return false;
+        for (var item : existing) if (string(item) != null) return true;
+        return false;
+    }
+
+    // Retaining the two lists independently preserves disabled choices from newer versions.
+    private void keepUnknownShots(JsonObject updated, String key) {
+        if (!(document.get(key) instanceof JsonArray existing)) return;
+        var list = updated.getAsJsonArray(key);
+        for (var item : existing) {
+            String name = string(item);
+            if (name != null && parse(Shot.Type.class, name) == null) list.add(name);
+        }
+    }
+
+    public boolean save() { return save(config); }
+
+    /** Publish the persisted snapshot in place, keeping active sessions bound to the same config. */
+    public boolean save(CinematicConfig draft) {
         if (!readable) return false;
-        JsonObject updated = document.deepCopy();
-        updated.addProperty("enabled", config.enabled);
-        updated.addProperty("automatic", config.automatic);
-        updated.addProperty("idleSeconds", Math.clamp(config.idleSeconds, 10, 600));
-        updated.addProperty("motion", config.motion.name().toLowerCase(Locale.ROOT));
-        updated.addProperty("subject", config.subject.name().toLowerCase(Locale.ROOT));
-        updated.addProperty("playerShare", Math.clamp(config.playerShare, 0, 100));
-        updated.addProperty("pace", config.pace.name().toLowerCase(Locale.ROOT));
-        updated.addProperty("transition", config.transition.name().toLowerCase(Locale.ROOT));
-        var shots = new JsonArray();
-        config.shots.forEach(type -> shots.add(type.name().toLowerCase(Locale.ROOT)));
-        updated.add("shots", shots);
-        var catalog = new JsonArray();
-        for (Shot.Type type : Shot.Type.values()) catalog.add(type.name().toLowerCase(Locale.ROOT));
-        updated.add("knownShots", catalog);
-        updated.addProperty("useGameFov", config.useGameFov);
-        updated.addProperty("customFov", Math.clamp(config.customFov, 30, 140));
-        updated.addProperty("cinematicFps", Math.clamp(config.cinematicFps, 20, 240));
-        updated.addProperty("hideHud", config.hideHud);
-        updated.addProperty("hidePlayerNames", config.hidePlayerNames);
-        updated.addProperty("letterbox", config.letterbox);
-        updated.addProperty("music", config.music);
-        updated.addProperty("soundtrack", config.soundtrack.name().toLowerCase(Locale.ROOT));
-        updated.addProperty("musicVolume", Math.clamp(config.musicVolume, 0, 100));
-        updated.addProperty("customMusic", config.customMusic);
-        updated.addProperty("unfocused", config.unfocused);
-        updated.addProperty("keepChat", config.keepChat);
-        updated.addProperty("wildlife", config.wildlife);
-        updated.addProperty("autoFishing", config.autoFishing);
-        updated.addProperty("autoSleep", config.autoSleep);
-        updated.addProperty("frontTravel", config.frontTravel);
-        Path temporary = null;
+        if (draft.customMusic == null || draft.customMusic.length() > CinematicConfig.MAX_CUSTOM_MUSIC_LENGTH) {
+            error = "Invalid custom sound event.";
+            return false;
+        }
+        var snapshot = draft.copy();
+        snapshot.normalize();
+        var updated = encode(snapshot);
         try {
-            Path directory = path.toAbsolutePath().getParent();
-            Files.createDirectories(directory);
-            temporary = Files.createTempFile(directory, "afk-cinematics-", ".tmp");
-            Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(updated) + "\n", StandardCharsets.UTF_8);
-            try { Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-            catch (AtomicMoveNotSupportedException exception) { Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING); }
-            document = updated;
-            error = "";
-            return true;
-        } catch (IOException exception) {
+            write(updated);
+        } catch (IOException | SecurityException exception) {
             error = "Could not save settings.";
             return false;
-        } finally {
-            if (temporary != null) {
-                try { Files.deleteIfExists(temporary); }
-                catch (IOException ignored) { }
+        }
+        document = updated;
+        config.copyFrom(snapshot);
+        error = "";
+        return true;
+    }
+
+    private void write(JsonObject updated) throws IOException {
+        Path directory = path.toAbsolutePath().getParent();
+        Files.createDirectories(directory);
+        Path temporary = Files.createTempFile(directory, "afk-cinematics-", ".tmp");
+        try {
+            Files.writeString(temporary, JSON.toJson(updated) + "\n");
+            try {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
             }
+        } catch (IOException | SecurityException failure) {
+            try { Files.deleteIfExists(temporary); }
+            catch (IOException | SecurityException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
         }
     }
 }

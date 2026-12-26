@@ -85,7 +85,7 @@ class ShotSequenceTest {
             public boolean clear(Vec from, Vec to, double margin) { return true; }
             public boolean visible(Vec from, Vec to, double margin) { return true; }
             public Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return probe == 0 ? FIRST : null; }
-            public boolean valid(Shot shot, Vec entry) {
+            public boolean valid(Shot shot, Vec entry, Vec... subjects) {
                 if (shot.focusStart().y() < 5) return false;
                 if (!accepted.contains(shot)) accepted.add(shot);
                 return true;
@@ -134,7 +134,7 @@ class ShotSequenceTest {
         var geometry = new Geometry() {
             public boolean clear(Vec from, Vec to, double margin) { return true; }
             public boolean visible(Vec from, Vec to, double margin) { return true; }
-            public boolean valid(Shot shot, Vec entry) {
+            public boolean valid(Shot shot, Vec entry, Vec... subjects) {
                 if (first[0] == null) first[0] = shot;
                 if (shot == first[0]) return true;
                 rejected[0]++;
@@ -374,10 +374,10 @@ class ShotSequenceTest {
             public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
                 return switch (probe) { case 0 -> FIRST; case 1 -> SECOND; case 2 -> THIRD; default -> null; };
             }
-            public boolean valid(Shot shot, Vec entry) {
+            public boolean valid(Shot shot, Vec entry, Vec... subjects) {
                 if (blocked[0]) return false;
                 if (!accepted.contains(shot)) accepted.add(shot);
-                return Geometry.super.valid(shot, entry);
+                return Geometry.super.valid(shot, entry, subjects);
             }
         };
     }

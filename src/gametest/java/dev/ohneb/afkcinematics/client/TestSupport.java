@@ -68,11 +68,7 @@ public final class TestSupport {
         context.waitTicks(3);
         context.runOnClient(client -> {
             AfkCinematics.stop();
-            try {
-                var start = AfkCinematics.class.getDeclaredMethod("start", boolean.class);
-                start.setAccessible(true);
-                start.invoke(null, false);
-            } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
+            AfkCinematics.start(false);
         });
         // Mixed mode may exhaust every player angle before finding its scenery fallback.
         context.waitFor(client -> AfkCinematics.showing(), 240);
@@ -85,11 +81,8 @@ public final class TestSupport {
     }
 
     public static Object cameraOwner() {
-        try {
-            var field = AfkCinematics.class.getDeclaredField("session");
-            field.setAccessible(true);
-            return field.get(null);
-        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
+        var active = AfkCinematics.active();
+        return active == null ? null : active.session;
     }
 
     public static void key(ClientGameTestContext context, int key, int action) {
@@ -138,4 +131,18 @@ public final class TestSupport {
     }
 
     public static void require(boolean valid, String message) { if (!valid) throw new AssertionError(message); }
+
+    static double fieldOfView(Minecraft client, boolean world) {
+        try {
+            //? if >=26.1 {
+            /*var method = Camera.class.getDeclaredMethod(world ? "calculateFov" : "calculateHudFov", float.class);
+            method.setAccessible(true);
+            return ((Number)method.invoke(camera(client), 1F)).doubleValue();
+            *///?} else {
+            var method = client.gameRenderer.getClass().getDeclaredMethod("getFov", Camera.class, float.class, boolean.class);
+            method.setAccessible(true);
+            return ((Number)method.invoke(client.gameRenderer, camera(client), 1F, world)).doubleValue();
+            //?}
+        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
+    }
 }

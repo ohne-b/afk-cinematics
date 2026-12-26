@@ -1,0 +1,97 @@
+package dev.ohneb.afkcinematics.core;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Random;
+
+/** Rank loaded viewpoints first, then check what the chosen camera actually sees as it moves. */
+final class ScenerySearch {
+    private static final int VIEWPOINTS = 4;
+    private static final int ATTEMPTS = 25;
+    private static final int CLEAR_MOVES = 3;
+    static final int STEPS = Scene.PROBES + VIEWPOINTS * ATTEMPTS;
+
+    private final Vec anchor;
+    private final Pose original;
+    private final double bearing;
+    private final CinematicConfig config;
+    private final ShotHistory history;
+    private final Random random;
+    private final List<Scene> candidates = new ArrayList<>();
+    private int probe, index, attempts, clear;
+    private ShotSearch moves;
+    private ShotPlanner.Plan best;
+    private double bestScore = Double.NEGATIVE_INFINITY;
+
+    ScenerySearch(Vec anchor, Pose original, double bearing, CinematicConfig config, ShotHistory history, Random random) {
+        this.anchor = anchor;
+        this.original = original;
+        this.bearing = bearing;
+        this.config = config;
+        this.history = history;
+        this.random = random;
+    }
+
+    boolean exhausted() { return probe == Scene.PROBES && index >= Math.min(VIEWPOINTS, candidates.size()); }
+
+    ShotPlanner.Plan next(Geometry geometry, boolean dryOnly) {
+        if (probe < Scene.PROBES) {
+            Scene scene = geometry.scenery(anchor, original, bearing, probe++);
+            if (scene != null && (!dryOnly || scene.kind() != Scene.Kind.WATER)) consider(scene);
+            if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(history::sceneScore).reversed());
+            return null;
+        }
+        if (exhausted()) return null;
+
+        Scene scene = candidates.get(index);
+        if (moves == null) {
+            moves = new ShotSearch(scene, bearing, config, history.lastType(), random);
+            moves.prioritize(history);
+            attempts = clear = 0;
+        }
+        Geometry environment = geometry.forScene(scene);
+        Shot shot = moves.next(environment);
+        attempts++;
+        if (shot != null && shot.inRange(anchor)) {
+            clear++;
+            double score = score(shot, environment);
+            if (score > bestScore) {
+                best = new ShotPlanner.Plan(shot, scene);
+                bestScore = score;
+            }
+            // Keep the first strong move in history order. Only compare alternatives for weaker frames.
+            if (score >= 4.5) return best;
+        }
+        if (moves.exhausted() || attempts == ATTEMPTS || clear == CLEAR_MOVES) {
+            index++;
+            moves = null;
+        }
+        return exhausted() ? best : null;
+    }
+
+    private double score(Shot shot, Geometry geometry) {
+        Pose start = shot.sample(0);
+        double first = geometry.viewQuality(start);
+        double score = first;
+        if (shot.type() != Shot.Type.STILL) {
+            double middle = geometry.viewQuality(shot.sample(shot.duration() * .5));
+            double end = geometry.viewQuality(shot.sample(shot.duration()));
+            // A clear opening should not conceal a wall halfway through a move.
+            score = .7 * Math.min(first, Math.min(middle, end)) + .1 * (first + middle + end);
+        }
+        return score;
+    }
+
+    private void consider(Scene scene) {
+        if (!scene.scenery() || !scene.near(anchor) || ShotSearch.stylesFor(scene, config).isEmpty()) return;
+        for (int i = 0; i < candidates.size(); i++) {
+            Scene other = candidates.get(i);
+            if (other.focus().distance(scene.focus()) < 3 && other.vantage().distance(scene.vantage()) < 3) {
+                if (history.sceneScore(scene) > history.sceneScore(other)) candidates.set(i, scene);
+                return;
+            }
+        }
+        candidates.add(scene);
+    }
+}

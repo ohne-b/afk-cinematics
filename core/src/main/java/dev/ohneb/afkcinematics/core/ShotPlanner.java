@@ -1,33 +1,29 @@
 package dev.ohneb.afkcinematics.core;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import dev.ohneb.afkcinematics.core.CinematicConfig.Subject;
+import java.util.ArrayDeque;
 import java.util.Random;
 
-/** Each step performs one terrain probe or validates one shot. */
+/** One search for the next take. Each step probes terrain or validates one camera move. */
 final class ShotPlanner {
-    private static final int SCENERY_CANDIDATES = 4;
-    private static final int SCENERY_ATTEMPTS = 25;
+    private static final int WILDLIFE_PROBES = 8;
     record Plan(Shot shot, Scene scene) { }
+
     private final Vec anchor;
     private final Pose original;
-    private final double bearing;
-    private final double sceneryBearing;
+    private final double bearing, sceneryBearing;
     private final CinematicConfig config;
     private final ShotHistory history;
     private final Random random;
-    private final boolean sceneryFirst;
-    private final List<Scene> candidates = new ArrayList<>();
-    private boolean triedPlayer, triedScenery;
-    private int probe, candidate, attempts;
-    private Scene selected;
-    private ShotSearch search;
     private final TravelSearch travel;
     private final FishingSearch fishing;
     private final SleepSearch sleep;
-    private final boolean tryWildlife;
+    private final ArrayDeque<Subject> subjects = new ArrayDeque<>(2);
+    private final ArrayDeque<Plan> prepared = new ArrayDeque<>(2);
     private int animalProbe;
+    private ScenerySearch scenery;
+    private Scene player;
+    private ShotSearch playerMoves;
 
     ShotPlanner(Vec anchor, Pose original, double bearing, CinematicConfig config,
                 ShotHistory history, Random random) {
@@ -47,28 +43,32 @@ final class ShotPlanner {
             ? new TravelSearch(anchor, activity, config, history, random) : null;
         fishing = activity == Scene.Kind.FISHING ? new FishingSearch(anchor, bobber, config, history, random) : null;
         sleep = activity == Scene.Kind.SLEEP ? new SleepSearch(anchor, bearing, config, history, random) : null;
-        triedPlayer = config.subject == CinematicConfig.Subject.SCENERY;
-        triedScenery = config.subject == CinematicConfig.Subject.PLAYER;
-        if (triedPlayer || triedScenery) sceneryFirst = triedPlayer;
-        else sceneryFirst = history.sceneryFirst(config.playerShare, random);
+        if (travel != null) return;
+
         if (sleep != null) {
-            triedPlayer = true;
-            triedScenery = history.empty();
+            // Open on the bed. Longer waits can use nearby dry scenery before falling back to the bed.
+            if (!history.empty()) subjects.add(Subject.SCENERY);
+        } else if (config.subject == Subject.MIXED) {
+            boolean sceneryFirst = history.sceneryFirst(config.playerShare, random);
+            subjects.add(sceneryFirst ? Subject.SCENERY : Subject.PLAYER);
+            subjects.add(sceneryFirst ? Subject.PLAYER : Subject.SCENERY);
+        } else {
+            subjects.add(config.subject);
         }
-        tryWildlife = activity == Scene.Kind.PLAYER && config.wildlife && !triedScenery
-            && (config.subject == CinematicConfig.Subject.SCENERY || config.playerShare < 100)
-            && history.wildlifeReady() && random.nextDouble() < .15
-            && (config.shots.contains(Shot.Type.DRIFT) || config.shots.contains(Shot.Type.STILL));
+        if (!chooseWildlife(activity)) animalProbe = WILDLIFE_PROBES;
     }
 
-    boolean exhausted() { return travel != null ? (fishing == null || fishing.exhausted()) && travel.exhausted()
-        : (sleep == null || sleep.exhausted()) && search == null && triedPlayer && triedScenery; }
+    private boolean chooseWildlife(Scene.Kind activity) {
+        if (activity != Scene.Kind.PLAYER || subjects.getFirst() != Subject.SCENERY || !config.wildlife) return false;
+        if (config.subject == Subject.MIXED && config.playerShare >= 100) return false;
+        boolean supported = config.shots.contains(Shot.Type.DRIFT) || config.shots.contains(Shot.Type.STILL);
+        return supported && history.wildlifeReady() && random.nextDouble() < .15;
+    }
 
     static double preparationSeconds(CinematicConfig config) {
-        int player = config.subject == CinematicConfig.Subject.SCENERY ? 0 : ShotSearch.playerAttempts(config);
-        int scenery = config.subject == CinematicConfig.Subject.PLAYER ? 0
-            : Scene.PROBES + SCENERY_CANDIDATES * (SCENERY_ATTEMPTS + 1);
-        return Math.max(4, (player + scenery + 10) / (20.0 * stepsPerTick(config)) + 0.5);
+        int player = config.subject == Subject.SCENERY ? 0 : ShotSearch.playerAttempts(config);
+        int scenery = config.subject == Subject.PLAYER ? 0 : ScenerySearch.STEPS;
+        return Math.max(4, (player + scenery + WILDLIFE_PROBES + 2) / (20.0 * stepsPerTick(config)) + .5);
     }
 
     static int stepsPerTick(CinematicConfig config) {
@@ -76,50 +76,59 @@ final class ShotPlanner {
         return config.pace == CinematicConfig.Pace.QUICK ? 5 : 2;
     }
 
-    Plan next(Geometry geometry) {
-        if (sleep != null && !sleep.exhausted() && (history.empty() || triedScenery)) return sleep.next(geometry);
-        if (fishing != null && !fishing.exhausted()) return fishing.next(geometry);
-        if (travel != null) return travel.next(geometry);
-        if (tryWildlife && animalProbe < 8) {
-            Scene animal = geometry.wildlife(anchor, sceneryBearing, history.lastSpecies(), animalProbe++);
-            if (animal == null || !animal.near(anchor) || !geometry.available(animal, animal.vantage())) return null;
-            Vec start = animal.vantage();
-            Vec offset = start.subtract(animal.focus());
-            boolean still = config.motion == CinematicConfig.Motion.STILL || !config.shots.contains(Shot.Type.DRIFT);
-            double drift = config.motion == CinematicConfig.Motion.REDUCED ? .25 : .8;
-            Vec end = still ? start : start.add(new Vec(-offset.z(), 0, offset.x()).scale(drift / Math.max(1, offset.length())));
-            Shot shot = new Shot(still ? Shot.Type.STILL : Shot.Type.DRIFT, start, start.lerp(end, .5), end,
-                animal.focus(), animal.focus(), CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(config.pace.minimumSeconds
-                    + random.nextDouble() * (config.pace.maximumSeconds - config.pace.minimumSeconds));
-            return Scene.inRange(end, anchor) && geometry.forScene(animal).valid(shot, start)
-                ? new Plan(shot, animal) : null;
+    /** A live animal can leave between preparation and rendering. Budget a normal view as a backup. */
+    void prepare(Geometry geometry) {
+        if (ready() && prepared.getLast().scene().animal() == null) return;
+        for (int step = 0; step < stepsPerTick(config) && !exhausted(); step++) {
+            Plan plan = next(geometry);
+            if (plan == null) continue;
+            prepared.add(plan);
+            if (plan.scene().animal() == null) return;
         }
-        if (search == null) {
-            if (!triedPlayer && (!sceneryFirst || triedScenery)) {
-                triedPlayer = true;
-                selected = new Scene(anchor, original.position(), Scene.Kind.PLAYER, 0);
-            } else if (!triedScenery) {
-                if (probe < Scene.PROBES) {
-                    Scene scene = geometry.scenery(anchor, original, sceneryBearing, probe++);
-                    if (scene != null && scene.scenery() && (sleep == null || scene.kind() != Scene.Kind.WATER)
-                        && scene.near(anchor) && !ShotSearch.stylesFor(scene, config).isEmpty()
-                        && candidates.stream().noneMatch(other -> other.focus().distance(scene.focus()) < 3
-                            && other.vantage().distance(scene.vantage()) < 3)) candidates.add(scene);
-                    if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(history::sceneScore).reversed());
-                    return null;
-                }
-                if (candidate >= Math.min(SCENERY_CANDIDATES, candidates.size())) { triedScenery = true; return null; }
-                selected = candidates.get(candidate++);
-            } else return null;
-            search = new ShotSearch(selected, bearing, config, history.lastType(), random);
-            search.prioritize(history);
-            attempts = 0;
-        }
-        Shot shot = search.next(geometry.forScene(selected));
-        if (shot != null && Scene.inRange(shot.start(), anchor) && Scene.inRange(shot.control(), anchor)
-            && Scene.inRange(shot.end(), anchor)) return new Plan(shot, selected);
-        if (search.exhausted() || selected.scenery() && ++attempts >= SCENERY_ATTEMPTS) search = null;
-        return null;
     }
 
+    boolean ready() { return !prepared.isEmpty(); }
+    Plan takePrepared() { return prepared.remove(); }
+
+    boolean exhausted() {
+        if (travel != null) return (fishing == null || fishing.exhausted()) && travel.exhausted();
+        return subjects.isEmpty() && (sleep == null || sleep.exhausted());
+    }
+
+    Plan next(Geometry geometry) {
+        if (fishing != null && !fishing.exhausted()) return fishing.next(geometry);
+        if (travel != null) return travel.next(geometry);
+        if (animalProbe < WILDLIFE_PROBES) return wildlife(geometry);
+        if (subjects.isEmpty()) return sleep == null ? null : sleep.next(geometry);
+        if (subjects.peek() == Subject.SCENERY) {
+            if (scenery == null) scenery = new ScenerySearch(anchor, original, sceneryBearing, config, history, random);
+            Plan plan = scenery.next(geometry, sleep != null);
+            if (scenery.exhausted()) subjects.remove();
+            return plan;
+        }
+        if (playerMoves == null) {
+            player = new Scene(anchor, original.position(), Scene.Kind.PLAYER, 0);
+            playerMoves = new ShotSearch(player, bearing, config, history.lastType(), random, geometry.baseFov());
+            playerMoves.prioritize(history);
+        }
+        Shot shot = playerMoves.next(geometry.forScene(player));
+        if (playerMoves.exhausted()) subjects.remove();
+        return shot != null && shot.inRange(anchor) ? new Plan(shot, player) : null;
+    }
+
+    private Plan wildlife(Geometry geometry) {
+        Scene animal = geometry.wildlife(anchor, sceneryBearing, history.lastSpecies(), animalProbe++);
+        if (animal == null || !animal.near(anchor) || !geometry.available(animal, animal.vantage())) return null;
+        Vec start = animal.vantage();
+        Vec offset = start.subtract(animal.focus());
+        boolean still = config.motion == CinematicConfig.Motion.STILL || !config.shots.contains(Shot.Type.DRIFT);
+        double drift = config.motion == CinematicConfig.Motion.REDUCED ? .25 : .8;
+        Vec end = still ? start : start.add(new Vec(-offset.z(), 0, offset.x()).scale(drift / Math.max(1, offset.length())));
+        double seconds = config.pace.minimumSeconds + random.nextDouble() * (config.pace.maximumSeconds - config.pace.minimumSeconds);
+        Shot shot = new Shot(still ? Shot.Type.STILL : Shot.Type.DRIFT, start, start.lerp(end, .5), end,
+            animal.focus(), animal.focus(), CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(seconds);
+        if (!Scene.inRange(end, anchor) || !geometry.forScene(animal).valid(shot, start)) return null;
+        animalProbe = WILDLIFE_PROBES;
+        return new Plan(shot, animal);
+    }
 }

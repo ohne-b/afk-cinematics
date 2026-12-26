@@ -16,6 +16,17 @@ public final class CinematicConfig {
         }
     }
 
+    public record Range(int min, int max) {
+        public boolean contains(int value) { return value >= min && value <= max; }
+        public int clamp(int value) { return Math.clamp(value, min, max); }
+    }
+
+    public static final Range IDLE_SECONDS = new Range(10, 600);
+    public static final Range FPS = new Range(20, 240);
+    public static final Range FOV = new Range(30, 140);
+    public static final Range PERCENT = new Range(0, 100);
+    public static final int MAX_CUSTOM_MUSIC_LENGTH = 256;
+
     public boolean enabled = true;
     public boolean automatic = true;
     public boolean autoFishing = true;
@@ -42,14 +53,58 @@ public final class CinematicConfig {
     public boolean keepChat = true;
     public boolean wildlife = true;
 
-    public double fieldOfView(double normal) {
-        return useGameFov ? normal : Math.clamp(customFov, 30, 140);
+    /** Isolate edits, including the mutable shot selection, from any running cinematic. */
+    public CinematicConfig copy() {
+        var draft = new CinematicConfig();
+        draft.copyFrom(this);
+        return draft;
     }
 
-    public double cameraRadius(double aspect) {
-        if (useGameFov) return .25;
+    void copyFrom(CinematicConfig source) {
+        enabled = source.enabled;
+        automatic = source.automatic;
+        autoFishing = source.autoFishing;
+        autoSleep = source.autoSleep;
+        frontTravel = source.frontTravel;
+        idleSeconds = source.idleSeconds;
+        motion = source.motion;
+        subject = source.subject;
+        playerShare = source.playerShare;
+        pace = source.pace;
+        transition = source.transition;
+        shots.clear();
+        shots.addAll(source.shots);
+        useGameFov = source.useGameFov;
+        customFov = source.customFov;
+        cinematicFps = source.cinematicFps;
+        hideHud = source.hideHud;
+        hidePlayerNames = source.hidePlayerNames;
+        letterbox = source.letterbox;
+        music = source.music;
+        soundtrack = source.soundtrack;
+        musicVolume = source.musicVolume;
+        customMusic = source.customMusic;
+        unfocused = source.unfocused;
+        keepChat = source.keepChat;
+        wildlife = source.wildlife;
+    }
+
+    void normalize() {
+        idleSeconds = IDLE_SECONDS.clamp(idleSeconds);
+        cinematicFps = FPS.clamp(cinematicFps);
+        customFov = FOV.clamp(customFov);
+        playerShare = PERCENT.clamp(playerShare);
+        musicVolume = PERCENT.clamp(musicVolume);
+        if (shots.isEmpty()) shots.addAll(EnumSet.allOf(Shot.Type.class));
+    }
+
+    public double fieldOfView(double normal) {
+        return useGameFov ? normal : FOV.clamp(customFov);
+    }
+
+    public double cameraRadius(double aspect, double normalFov) {
         // Enclose the .05-block near-plane corners at any camera rotation.
-        double halfHeight = .05 * Math.tan(Math.toRadians(fieldOfView(70)) / 2);
+        double halfHeight = .05 * Math.tan(Math.toRadians(fieldOfView(normalFov)) / 2);
         return Math.max(.25, Math.sqrt(.05 * .05 + halfHeight * halfHeight * (1 + aspect * aspect)) + .001);
     }
 }

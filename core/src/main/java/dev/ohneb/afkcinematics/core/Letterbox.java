@@ -2,6 +2,7 @@ package dev.ohneb.afkcinematics.core;
 
 /** Ease bars in once per session; returning control removes them immediately. */
 public final class Letterbox {
+    public static final double BAR_HEIGHT = .09;
     private boolean visible;
     private long started, previous;
 

@@ -1,13 +1,13 @@
 package dev.ohneb.afkcinematics.core;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
 /** Bed-relative compositions, with a bounded search for the brief opening take. */
 final class SleepSearch {
     private final Vec subject, forward;
+    private final double bearing;
     private final CinematicConfig config;
     private final ShotHistory history;
     private final Random random;
@@ -17,7 +17,8 @@ final class SleepSearch {
 
     SleepSearch(Vec subject, double bearing, CinematicConfig config, ShotHistory history, Random random) {
         this.subject = subject;
-        forward = new Vec(-Math.sin(Math.toRadians(bearing)), 0, Math.cos(Math.toRadians(bearing)));
+        this.bearing = bearing;
+        forward = new Vec(0, 0, 1).rotateY(bearing);
         this.config = config;
         this.history = history;
         this.random = random;
@@ -28,7 +29,7 @@ final class SleepSearch {
             types.clear();
             types.add(Shot.Type.STILL);
         }
-        types.sort(Comparator.comparingInt(history::lastUse));
+        history.prioritize(types);
     }
 
     boolean exhausted() { return attempt >= types.size() * 6; }
@@ -49,12 +50,14 @@ final class SleepSearch {
         Shot shot = new Shot(type, start, start.lerp(end, .5), end, subject, subject,
             CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(duration);
         Scene scene = new Scene(subject, start, Scene.Kind.SLEEP, 0);
-        Geometry environment = geometry.forScene(scene);
-        if (!geometry.available(scene, start) || !geometry.available(scene, shot.end()) || !environment.valid(shot, start)) return null;
-        for (int direction : new int[]{-1, 1}) {
-            Vec body = subject.add(forward.scale(direction * .65));
-            if (!environment.valid(new Shot(type, start, shot.control(), shot.end(), body, body, duration), start)) return null;
-        }
-        return new ShotPlanner.Plan(shot, scene);
+        return valid(geometry, scene, shot, bearing) ? new ShotPlanner.Plan(shot, scene) : null;
+    }
+
+    static Vec bodyOffset(double bearing) { return new Vec(0, 0, .65).rotateY(bearing); }
+
+    static boolean valid(Geometry geometry, Scene scene, Shot shot, double bearing) {
+        Vec offset = bodyOffset(bearing);
+        return geometry.available(scene, shot.start()) && geometry.available(scene, shot.end())
+            && geometry.forScene(scene).valid(shot, shot.start(), scene.focus().add(offset), scene.focus().subtract(offset));
     }
 }

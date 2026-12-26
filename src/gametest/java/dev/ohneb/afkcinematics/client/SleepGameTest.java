@@ -3,6 +3,7 @@ package dev.ohneb.afkcinematics.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -16,7 +17,10 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
+
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -53,12 +57,19 @@ public final class SleepGameTest implements FabricClientGameTest {
             });
             world.getServer().runOnServer(server -> sleep(server.getPlayerList().getPlayers().getFirst(), bed.get()));
             context.waitFor(client -> AfkCinematics.sleeping() && AfkCinematics.hideSleepOverlay(), 40);
+            context.waitTicks(10);
+            context.takeScreenshot(TestScreenshotOptions.of("sleep-bed")
+                .withDestinationDir(Path.of(System.getProperty("afkcinematics.test.artifacts"))));
             context.runOnClient(client -> {
                 require(AfkCinematics.screen() instanceof InBedChatScreen, "Sleep replaced vanilla's bed controls");
                 require(AfkCinematics.frameLimit() == 0, "Sleep applied the AFK frame cap");
-                AfkCinematics.mouseMoved(10, 10);
-                AfkCinematics.mouseScrolled();
+                CinematicInput.mouseMoved(10, 10);
+                CinematicInput.mouseScrolled();
                 require(AfkCinematics.showing(), "Using the bed screen ended the camera");
+                var toggle = keyboardKey(InputConstants.KEY_F6);
+                require(!CinematicInput.handle(toggle, InputConstants.PRESS, true), "Shared screenshot key was consumed");
+                CinematicInput.handle(toggle, InputConstants.RELEASE, true);
+                require(AfkCinematics.sleeping(), "Shared screenshot key cancelled the sleep view");
             });
             var release = context.computeOnClient(client -> AfkCinematics.holdForScreenshot());
             key(context, InputConstants.KEY_F6, InputConstants.PRESS);
@@ -72,7 +83,11 @@ public final class SleepGameTest implements FabricClientGameTest {
             world.getServer().runOnServer(server -> sleep(server.getPlayerList().getPlayers().getFirst(), bed.get()));
             context.waitFor(client -> AfkCinematics.sleeping() && AfkCinematics.showing(), 40);
             context.runOnClient(client -> {
+                var finish = AfkCinematics.holdForScreenshot();
                 release.run();
+                require(AfkCinematics.capturing(), "An older screenshot resumed a new sleep view");
+                finish.run();
+                require(!AfkCinematics.capturing(), "Screenshot hold did not release its own view");
                 heldKey = InputConstants.KEY_W;
             });
             key(context, InputConstants.KEY_W, InputConstants.PRESS);

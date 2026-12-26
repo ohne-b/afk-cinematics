@@ -3,23 +3,16 @@ package dev.ohneb.afkcinematics.client;
 import dev.ohneb.afkcinematics.mixin.MusicManagerAccess;
 import dev.ohneb.afkcinematics.core.CinematicConfig;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.Items;
 
 public final class CinematicMusic {
     private static Track owned;
-    private static int savedDelay;
-    private static boolean skip;
-    private static LocalPlayer angler;
-    private static ClientLevel fishingWorld;
-    private static ClientPacketListener fishingConnection;
-    private static long recastUntil;
+    private static Recast recast;
     private static String previousDisc = "";
     private static final String[] DISCS = {"cat", "blocks", "chirp", "far", "mall", "mellohi", "stal", "strad", "ward", "wait", "otherside", "relic", "creator", "creator_music_box", "precipice"};
     private static final RandomSource RANDOM = RandomSource.create();
@@ -30,76 +23,71 @@ public final class CinematicMusic {
         return owned != null && access().afkCinematics$current() == owned;
     }
 
+    private record Recast(PlayerContext context, long expires) {
+        boolean valid(Minecraft client, CinematicConfig config) {
+            var player = context.player;
+            return context.current(client) && System.nanoTime() - expires < 0
+                && player.isAlive() && !player.isSpectator() && player.hurtTime == 0
+                && !client.isPaused() && AfkCinematics.screen() == null
+                && (client.isWindowActive() || config.unfocused) && config.enabled && config.autoFishing
+                && (player.getMainHandItem().is(Items.FISHING_ROD) || player.getOffhandItem().is(Items.FISHING_ROD));
+        }
+    }
+
     public static void tick() {
         var client = Minecraft.getInstance();
-        var access = access();
         var config = AfkCinematics.config();
-        boolean betweenCasts = angler != null && angler == client.player && fishingWorld == client.level
-            && fishingConnection == client.getConnection() && System.nanoTime() - recastUntil < 0
-            && angler.isAlive() && !angler.isSpectator() && angler.hurtTime == 0
-            && !client.isPaused() && AfkCinematics.screen() == null
-            && (client.isWindowActive() || config.unfocused) && config.enabled && config.music && config.musicVolume > 0
-            && (angler.getMainHandItem().is(net.minecraft.world.item.Items.FISHING_ROD)
-                || angler.getOffhandItem().is(net.minecraft.world.item.Items.FISHING_ROD));
-        if (!betweenCasts || AfkCinematics.showing()) clearRecast();
-        boolean wanted = (AfkCinematics.showing() || AfkCinematics.sleeping() || betweenCasts) && config.music && config.musicVolume > 0;
+        boolean playing = AfkCinematics.showing();
+        boolean enabled = config.music && config.musicVolume > 0;
+        if (recast != null && (playing || !enabled || !recast.valid(client, config))) recast = null;
+        boolean wanted = enabled && (playing || AfkCinematics.sleeping() || recast != null);
+        if (!wanted && owned == null) return;
+        var access = access();
         if (owned != null) {
             // Paused sound engines do not advance tickable fades.
             if ((!wanted && client.isPaused()) || access.afkCinematics$current() != owned
                 || owned.isStopped() || !client.getSoundManager().isActive(owned)) clear();
-            else owned.fading = !wanted || skip || !owned.matches(config);
+            else owned.fading = !wanted || owned.skip || !owned.matches(config);
         }
-        if (wanted && AfkCinematics.showing() && !AfkCinematics.sleeping() && owned == null && access.afkCinematics$current() == null
+        if (wanted && playing && !AfkCinematics.sleeping() && owned == null && access.afkCinematics$current() == null
             && client.options.getSoundSourceVolume(SoundSource.MUSIC) > 0
             && client.options.getSoundSourceVolume(SoundSource.MASTER) > 0) {
             SoundEvent sound = nextSound(config);
             if (sound == null) return;
-            savedDelay = access.afkCinematics$delay();
-            owned = new Track(sound, config);
+            owned = new Track(sound, config, access.afkCinematics$delay());
             access.afkCinematics$current(owned);
             client.getSoundManager().play(owned);
         }
     }
 
     public static void clear() {
-        clearRecast();
+        recast = null;
         if (owned == null) return;
         var client = Minecraft.getInstance();
         client.getSoundManager().stop(owned);
         var access = access();
         if (access.afkCinematics$current() == owned) {
             access.afkCinematics$current(null);
-            access.afkCinematics$delay(Math.max(100, savedDelay));
+            access.afkCinematics$delay(Math.max(100, owned.savedDelay));
         }
         owned = null;
-        skip = false;
     }
 
-    static void finishCast() {
-        if (!manages()) return;
-        var client = Minecraft.getInstance();
-        angler = client.player;
-        fishingWorld = client.level;
-        fishingConnection = client.getConnection();
-        recastUntil = System.nanoTime() + 5_000_000_000L;
+    static void finishCast(PlayerContext context) {
+        if (manages()) recast = new Recast(context, System.nanoTime() + 5_000_000_000L);
     }
 
-    private static void clearRecast() {
-        angler = null;
-        fishingWorld = null;
-        fishingConnection = null;
-        recastUntil = 0;
-    }
-
-    public static void next() { if (manages()) skip = true; }
+    public static void next() { if (manages()) owned.skip = true; }
 
     public static int enabled(boolean enabled) {
-        AfkCinematics.config().music = enabled;
-        boolean saved = AfkCinematics.store().save();
+        var store = AfkCinematics.store();
+        var draft = store.config().copy();
+        draft.music = enabled;
+        boolean saved = store.save(draft);
         var player = Minecraft.getInstance().player;
         if (player != null) {
-            var message = net.minecraft.network.chat.Component.translatable(
-                "ohneb_afk_cinematics." + (!saved ? "save_error" : enabled ? "music.on" : "music.off"));
+            String key = saved ? (enabled ? "music.on" : "music.off") : (store.readable() ? "save_error" : "read_error");
+            var message = net.minecraft.network.chat.Component.translatable("ohneb_afk_cinematics." + key);
             //? if >=26.1 {
             /*player.sendSystemMessage(message);
             *///?} else {
@@ -132,12 +120,14 @@ public final class CinematicMusic {
     private static MusicManagerAccess access() { return (MusicManagerAccess) Minecraft.getInstance().getMusicManager(); }
 
     private static final class Track extends AbstractTickableSoundInstance {
-        boolean fading;
+        boolean fading, skip;
+        final int savedDelay;
         final CinematicConfig.Soundtrack soundtrack;
         final String custom;
 
-        Track(SoundEvent sound, CinematicConfig config) {
+        Track(SoundEvent sound, CinematicConfig config, int savedDelay) {
             super(sound, SoundSource.MUSIC, RandomSource.create());
+            this.savedDelay = savedDelay;
             soundtrack = config.soundtrack;
             custom = config.customMusic;
             relative = true;
@@ -150,7 +140,7 @@ public final class CinematicMusic {
         }
 
         @Override public void tick() {
-            float target = fading ? 0 : Math.clamp(AfkCinematics.config().musicVolume, 0, 100) / 100F;
+            float target = fading ? 0 : CinematicConfig.PERCENT.clamp(AfkCinematics.config().musicVolume) / 100F;
             volume += Math.clamp(target - volume, -0.05F, 0.025F);
             if (fading && volume == 0) stop();
         }

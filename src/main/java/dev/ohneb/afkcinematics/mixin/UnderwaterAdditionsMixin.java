@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.mixin;
 
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CameraAudio;
 import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,6 +17,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 abstract class UnderwaterAdditionsMixin {
     @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUnderWater()Z"))
     private boolean cameraWater(LocalPlayer player) {
-        return AfkCinematics.audioUnderwater(player, player.isUnderWater());
+        return CameraAudio.underwater(player, player.isUnderWater());
     }
 }

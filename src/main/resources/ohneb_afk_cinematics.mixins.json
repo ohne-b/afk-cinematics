@@ -18,6 +18,7 @@
     "KeyboardMixin",
     "KeyMappingAccess",
     "KeyMappingMixin",
+    "LensAccess",
     "LensMixin",
     "MinecraftMixin",
     "MouseMixin",

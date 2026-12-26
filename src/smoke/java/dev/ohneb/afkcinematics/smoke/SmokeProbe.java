@@ -2,7 +2,11 @@ package dev.ohneb.afkcinematics.smoke;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.SettingsScreen;
+import dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -47,25 +51,15 @@ final class SmokeProbe {
         boolean music = config.music;
         try {
             config.music = true;
-            config.soundtrack = dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack.CREATIVE;
+            config.soundtrack = Soundtrack.CREATIVE;
             var screen = new SettingsScreen(null);
             AfkCinematics.showScreen(screen);
-            for (int i = 0; i < 20; i++) {
-                var header = screen.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
-                    .map(net.minecraft.client.gui.components.Button.class::cast).filter(button -> button.getMessage().getString().equals("Music")).findFirst();
-                if (header.isPresent()) { press(header.get()); break; }
-                screen.mouseScrolled(0, 0, 0, -1);
-            }
-            press(playlist(screen));
-            if (config.soundtrack != dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack.DISCS)
-                throw new AssertionError("Playlist did not advance from its nonzero selection");
-            press(playlist(screen));
-            if (config.soundtrack != dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack.CUSTOM)
-                throw new AssertionError("Rebuilding settings lost the playlist index");
-            var choice = playlist(screen);
+            press(button(screen, Component.translatable("ohneb_afk_cinematics.page.music")));
+            press(playlist(screen, "creative"));
+            press(playlist(screen, "discs"));
+            var choice = playlist(screen, "custom");
             choice.mouseScrolled(0, 0, 0, 1);
-            if (config.soundtrack != dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack.CUSTOM)
-                throw new AssertionError("Scrolling changed the playlist");
+            playlist(screen, "custom");
             screen.setFocused(choice);
             choice.setFocused(true);
             //? if >=1.21.9 {
@@ -73,8 +67,9 @@ final class SmokeProbe {
             //?} else {
             /*screen.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_LEFT, 0, 0);
             *///?}
-            if (config.soundtrack != dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack.DISCS)
-                throw new AssertionError("Playlist did not cycle backward");
+            playlist(screen, "discs");
+            if (config.soundtrack != Soundtrack.CREATIVE)
+                throw new AssertionError("An unsaved playlist change reached the live settings");
         } finally {
             config.soundtrack = previous;
             config.music = music;
@@ -82,19 +77,19 @@ final class SmokeProbe {
         }
     }
 
-    private static net.minecraft.client.gui.components.AbstractButton playlist(SettingsScreen screen) {
-        for (int i = 0; i < 20; i++) {
-            var found = screen.children().stream().filter(net.minecraft.client.gui.components.AbstractButton.class::isInstance)
-                .map(net.minecraft.client.gui.components.AbstractButton.class::cast)
-                .filter(button -> button.getMessage().getString().startsWith("Playlist: "))
-                .findFirst();
-            if (found.isPresent()) return found.get();
-            screen.mouseScrolled(0, 0, 0, -1);
-        }
-        throw new AssertionError("Missing playlist control");
+    private static Button playlist(SettingsScreen screen, String value) {
+        return button(screen, Component.translatable("options.generic_value",
+            Component.translatable("ohneb_afk_cinematics.soundtrack"),
+            Component.translatable("ohneb_afk_cinematics.soundtrack." + value)));
     }
 
-    private static void press(net.minecraft.client.gui.components.AbstractButton button) {
+    private static Button button(SettingsScreen screen, Component label) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+            .filter(button -> button.getMessage().equals(label)).findFirst()
+            .orElseThrow(() -> new AssertionError("Missing settings button: " + label.getString()));
+    }
+
+    private static void press(Button button) {
         //? if >=1.21.9 {
         button.onPress(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, 0, 0));
         //?} else {
