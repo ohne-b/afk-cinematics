@@ -99,6 +99,22 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 var geometry = new WorldGeometry(client.level);
                 require(geometry.available(wildlife, WorldGeometry.point(camera(client).position())), "Revealed wildlife has no live visible animal");
+                var config = AfkCinematics.config();
+                boolean gameLens = config.useGameFov;
+                int fov = config.customFov;
+                try {
+                    config.useGameFov = false;
+                    config.customFov = 30;
+                    Vec live = wildlife.focus();
+                    Vec previous = live.add(new Vec(2.35, 0, 0));
+                    Vec eye = previous.add(new Vec(0, 0, -4.25));
+                    var displaced = new Scene(previous, eye, Scene.Kind.WILDLIFE, 1, wildlife.animal());
+                    require(geometry.visible(eye, live), "Displaced animal fixture has a blocked sightline");
+                    require(!geometry.available(displaced, eye), "A clear ray allowed an animal outside the frame");
+                } finally {
+                    config.useGameFov = gameLens;
+                    config.customFov = fov;
+                }
                 Vec anchor = WorldGeometry.point(client.player.position().add(0, client.player.getBbHeight() * .65, 0));
                 for (int probe = 0; probe < 8; probe++) require(geometry.wildlife(anchor, 0, wildlife.animal().species(), probe) == null,
                     "The same species remained eligible for the next wildlife view");

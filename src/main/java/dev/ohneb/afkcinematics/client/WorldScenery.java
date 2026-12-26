@@ -21,7 +21,16 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+
 final class WorldScenery {
+    private static final int MAX_SURFACE_VIEWS = 3;
+    private static final int MAX_WATER_DEPTH = 32;
+    private static final int[][] COLUMNS = {
+        {0, 0}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -2}, {2, 2}, {-2, 2}, {2, -2}
+    };
+
     private WorldScenery() { }
 
     static Scene probe(ClientLevel level, WorldGeometry geometry, Vec anchor, Pose original, double bearing, int index) {
@@ -45,70 +54,85 @@ final class WorldScenery {
         double distance = Math.min(12, depth(level, vantage, direction, false) - 0.5);
         if (distance < 3) return null;
         Vec focus = vantage.add(direction.scale(distance));
+        if (!inside(level, focus) || !geometry.visible(vantage, focus)) return null;
         double quality = quality(level, vantage, focus, false, false);
         var scene = new Scene(focus, vantage, Scene.Kind.LANDSCAPE, quality);
-        return quality > 0 && scene.near(anchor) && inside(level, focus) && geometry.visible(vantage, focus) ? scene : null;
+        return quality > 0 && scene.near(anchor) ? scene : null;
     }
 
     private static Scene surface(ClientLevel level, WorldGeometry geometry, Vec anchor, double bearing, int index) {
         double angle = Math.toRadians(bearing + index % 8 * 45);
-        boolean aerial = index >= 16;
-        double radius = aerial ? 14 : index < 8 ? 8 : 16;
+        double radius = index >= 16 ? 14 : index < 8 ? 8 : 16;
         int centerX = (int)Math.floor(anchor.x() + Math.sin(angle) * radius);
         int centerZ = (int)Math.floor(anchor.z() + Math.cos(angle) * radius);
-        Scene best = null;
         double viewAngle = angle + Math.PI + Math.toRadians(25);
-        boolean low = !aerial && index % 2 == 1;
-        for (int dx = -2; dx <= 2; dx += 2) {
-            for (int dz = -2; dz <= 2; dz += 2) {
-                int x = centerX + dx, z = centerZ + dz;
-                if (!level.getChunkSource().hasChunk(x >> 4, z >> 4)) continue;
-                // WORLD_SURFACE is sent with the chunk; this does not build a new heightmap.
-                int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-                if (Math.abs(y - anchor.y()) > 51) continue;
-                BlockPos block = new BlockPos(x, y, z);
-                BlockState state = level.getBlockState(block);
-                if (state.isAir() || state.is(Blocks.BEDROCK)) continue;
-                if (low && state.getFluidState().is(FluidTags.WATER)) {
-                    Scene water = underwater(level, geometry, anchor, block, viewAngle);
-                    if (water != null && (best == null || water.interest() > best.interest())) best = water;
-                    continue;
-                }
-                if (low) {
-                    block = ground(level, block);
-                    if (block == null) continue;
-                    y = block.getY();
-                    state = level.getBlockState(block);
-                }
-                var shape = state.getVisualShape(level, block, CollisionContext.empty());
-                double top = shape.isEmpty() ? 0.3 : shape.max(Direction.Axis.Y);
-                if (!state.getFluidState().isEmpty()) top = Math.max(top, state.getFluidState().getHeight(level, block));
-                Vec target = new Vec(x + 0.5, y + top + 0.35, z + 0.5);
-                if (Math.hypot(target.x() - anchor.x(), target.z() - anchor.z()) > 18) continue;
-                double distance = aerial ? (index % 2 == 0 ? 18 : 22) : low ? 8 : 12;
-                double elevation = aerial ? (index % 2 == 0 ? 10 : 14) : low ? 0.3 : 2;
-                Vec vantage = target.add(new Vec(Math.sin(viewAngle) * distance, elevation, Math.cos(viewAngle) * distance));
-                BlockPos column = BlockPos.containing(vantage.x(), vantage.y(), vantage.z());
-                if (!level.getChunkSource().hasChunk(column.getX() >> 4, column.getZ() >> 4)) continue;
-                double floor = level.getHeight(Heightmap.Types.WORLD_SURFACE, column.getX(), column.getZ());
-                if (low) {
-                    BlockPos ground = ground(level, new BlockPos(column.getX(), (int)floor - 1, column.getZ()));
-                    if (ground == null) continue;
-                    var floorShape = level.getBlockState(ground).getVisualShape(level, ground, CollisionContext.empty());
-                    floor = ground.getY() + (floorShape.isEmpty() ? 1 : floorShape.max(Direction.Axis.Y));
-                }
-                vantage = new Vec(vantage.x(), Math.max(vantage.y(), floor + (low ? 0.6 : 1.5)), vantage.z());
-                Scene.Kind kind = aerial ? Scene.Kind.AERIAL : low ? Scene.Kind.GROUND : Scene.Kind.LANDSCAPE;
-                Scene scene = new Scene(target, vantage, kind, 0);
-                if (!scene.near(anchor) || !inside(level, vantage) || !geometry.clear(vantage, vantage)
-                    || !geometry.visible(vantage, target)) continue;
-                double quality = quality(level, vantage, target, true, false);
-                if (quality <= 0) continue;
-                double score = quality + interest(state) * 0.08 + (low ? 0.75 : 0);
-                if (best == null || score > best.interest()) best = new Scene(target, vantage, kind, score);
-            }
+        Vec direction = new Vec(Math.sin(viewAngle), 0, Math.cos(viewAngle));
+
+        // On similar terrain prefer the center and two lateral views, then try the outer columns.
+        boolean eastWest = Math.abs(direction.x()) > Math.abs(direction.z());
+        var candidates = new ArrayList<Scene>(COLUMNS.length);
+        for (int[] offset : COLUMNS) {
+            int x = centerX + (eastWest ? offset[1] : offset[0]);
+            int z = centerZ + (eastWest ? offset[0] : offset[1]);
+            Scene scene = surfaceAt(level, anchor, x, z, index, direction);
+            if (scene != null && scene.near(anchor) && inside(level, scene.vantage())) candidates.add(scene);
+        }
+        candidates.sort(Comparator.comparingDouble(Scene::interest).reversed());
+
+        Scene best = null;
+        int sampled = 0;
+        for (Scene scene : candidates) {
+            WorldGeometry view = geometry.forScene(scene);
+            Vec eye = scene.vantage();
+            if (!view.clear(eye, eye) || !view.visible(eye, scene.focus())) continue;
+            boolean water = scene.kind() == Scene.Kind.WATER;
+            double quality = quality(level, eye, scene.focus(), !water, water);
+            double score = scene.interest() + quality;
+            if (quality > 0 && (best == null || score > best.interest()))
+                best = new Scene(scene.focus(), eye, scene.kind(), score);
+            // Only clear candidates count towards the limit on nine-ray grids.
+            if (++sampled == MAX_SURFACE_VIEWS) break;
         }
         return best;
+    }
+
+    private static Scene surfaceAt(ClientLevel level, Vec anchor, int x, int z, int index, Vec direction) {
+        if (!level.getChunkSource().hasChunk(x >> 4, z >> 4)) return null;
+        // WORLD_SURFACE is sent with the chunk; this does not build a new heightmap.
+        int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        if (Math.abs(y - anchor.y()) > 51) return null;
+        BlockPos block = new BlockPos(x, y, z);
+        BlockState state = level.getBlockState(block);
+        if (state.isAir() || state.is(Blocks.BEDROCK)) return null;
+        FluidState fluid = state.getFluidState();
+        if (!fluid.isEmpty() && !fluid.is(FluidTags.WATER)) return null;
+        boolean aerial = index >= 16;
+        boolean low = !aerial && index % 2 == 1;
+        if (low) {
+            if (fluid.is(FluidTags.WATER)) return underwater(level, block, direction);
+            block = ground(level, block);
+            if (block == null) return null;
+            state = level.getBlockState(block);
+        }
+        var shape = state.getVisualShape(level, block, CollisionContext.empty());
+        double top = shape.isEmpty() ? .3 : shape.max(Direction.Axis.Y);
+        if (!fluid.isEmpty()) top = Math.max(top, fluid.getHeight(level, block));
+        Vec target = new Vec(x + .5, block.getY() + top + .35, z + .5);
+        double distance = aerial ? (index % 2 == 0 ? 18 : 22) : low ? 8 : 12;
+        double elevation = aerial ? (index % 2 == 0 ? 10 : 14) : low ? .3 : 2;
+        Vec eye = target.add(direction.scale(distance));
+        BlockPos column = BlockPos.containing(eye.x(), eye.y(), eye.z());
+        if (!level.getChunkSource().hasChunk(column.getX() >> 4, column.getZ() >> 4)) return null;
+        double floor = level.getHeight(Heightmap.Types.WORLD_SURFACE, column.getX(), column.getZ());
+        if (low) {
+            BlockPos ground = ground(level, new BlockPos(column.getX(), (int)floor - 1, column.getZ()));
+            if (ground == null) return null;
+            var floorShape = level.getBlockState(ground).getVisualShape(level, ground, CollisionContext.empty());
+            floor = ground.getY() + (floorShape.isEmpty() ? 1 : floorShape.max(Direction.Axis.Y));
+        }
+        Vec vantage = new Vec(eye.x(), Math.max(eye.y() + elevation, floor + (low ? .6 : 1.5)), eye.z());
+        Scene.Kind kind = aerial ? Scene.Kind.AERIAL : low ? Scene.Kind.GROUND : Scene.Kind.LANDSCAPE;
+        return new Scene(target, vantage, kind, interest(state) * .08 + (low ? .75 : 0));
     }
 
     private static BlockPos ground(ClientLevel level, BlockPos top) {
@@ -123,23 +147,23 @@ final class WorldScenery {
         return null;
     }
 
-    private static Scene underwater(ClientLevel level, WorldGeometry geometry, Vec anchor, BlockPos surface, double angle) {
+    private static Scene underwater(ClientLevel level, BlockPos surface, Vec direction) {
         double waterTop = surface.getY() + level.getFluidState(surface).getHeight(level, surface);
-        for (int depth = 1; depth <= 12; depth++) {
+        // Follow a continuous column of water down to a visible floor, even beyond the shallows.
+        for (int depth = 1; depth <= MAX_WATER_DEPTH; depth++) {
             BlockPos block = surface.below(depth);
             if (level.isOutsideBuildHeight(block)) return null;
             BlockState state = level.getBlockState(block);
-            if (state.getFluidState().is(FluidTags.WATER)) continue;
+            FluidState fluid = state.getFluidState();
+            if (fluid.is(FluidTags.WATER)) continue;
+            if (depth < 3 || !fluid.isEmpty()) return null;
             var shape = state.getVisualShape(level, block, CollisionContext.empty());
-            if (depth < 3 || shape.isEmpty()) return null;
-            Vec focus = new Vec(block.getX() + 0.5, block.getY() + shape.max(Direction.Axis.Y) + 1, block.getZ() + 0.5);
-            Vec vantage = new Vec(focus.x() + Math.sin(angle) * 6, Math.min(waterTop - 1.2, focus.y() + 1.3),
-                focus.z() + Math.cos(angle) * 6);
-            var scene = new Scene(focus, vantage, Scene.Kind.WATER, 0);
-            var wet = geometry.forScene(scene);
-            if (!scene.near(anchor) || !inside(level, vantage) || !wet.clear(vantage, vantage) || !wet.visible(vantage, focus)) return null;
-            double quality = quality(level, vantage, focus, false, true);
-            return quality > 0 ? new Scene(focus, vantage, Scene.Kind.WATER, quality + 1.5) : null;
+            if (shape.isEmpty()) return null;
+            double floor = block.getY() + shape.max(Direction.Axis.Y);
+            Vec focus = new Vec(block.getX() + .5, floor + 1, block.getZ() + .5);
+            Vec eye = focus.add(direction.scale(6));
+            Vec vantage = new Vec(eye.x(), Math.min(waterTop - 1.2, focus.y() + 1.3), eye.z());
+            return new Scene(focus, vantage, Scene.Kind.WATER, 1.5);
         }
         return null;
     }
