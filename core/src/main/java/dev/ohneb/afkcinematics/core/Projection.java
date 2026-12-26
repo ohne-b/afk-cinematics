@@ -39,27 +39,55 @@ record Projection(double horizontal, double vertical) {
     }
 
     Vec frame(Vec camera, Vec subject, Vec aim, double width, double height) {
-        Pose desired = Pose.lookingAt(camera, aim);
-        if (fits(desired, subject, width, height, .92)) return aim;
         Vec offset = subject.subtract(camera);
-        if (offset.length() <= Math.hypot(width, height)) return subject;
-        // Solve pitch separately. A hop through the top of the frame should never cancel lateral lead.
-        Pose adjusted = tilt(desired, offset, width, height);
-        if (!fitsWidth(adjusted, offset, width, height)) {
-            double center = Pose.lookingAt(camera, subject).yaw();
-            double turn = Math.IEEEremainder(desired.yaw() - center, 360);
-            adjusted = tilt(new Pose(camera, center, desired.pitch()), offset, width, height);
-            double low = 0, high = 1;
-            for (int i = 0; i < 12; i++) {
-                double middle = (low + high) * .5;
-                Pose trial = tilt(new Pose(camera, center + turn * middle, desired.pitch()), offset, width, height);
-                if (fitsWidth(trial, offset, width, height)) {
-                    low = middle;
-                    adjusted = trial;
-                } else high = middle;
+        double reach = offset.length();
+        double radius = Math.hypot(width, height);
+        if (reach <= radius) return subject;
+        Pose desired = Pose.lookingAt(camera, aim);
+        Pose adjusted = desired;
+        if (!fits(desired, subject, width, height, .92)) {
+            // Pitch changes the depth available for lead. Refit once after the first correction.
+            adjusted = tilt(desired, offset, width, height);
+            for (int i = 0; i < 2; i++) {
+                double yaw = panAngle(desired.yaw(), adjusted.pitch(), offset, width, height);
+                adjusted = tilt(new Pose(camera, yaw, desired.pitch()), offset, width, height);
             }
+        } else if (reach >= 2 * radius) return aim;
+        // As the boom shortens through a tight gap, smoothly remove both tilt and lead.
+        if (reach < 2 * radius) {
+            adjusted = Pose.lookingAt(camera, subject).blend(adjusted, (reach - radius) / radius);
         }
-        return adjusted.lookAhead(camera.distance(subject));
+        return adjusted.lookAhead(reach);
+    }
+
+    private double panAngle(double yaw, double pitch, Vec offset, double width, double height) {
+        double angle = Math.toRadians(pitch);
+        double slope = horizontal * .92;
+        double half = Math.atan(slope * Math.cos(angle));
+        // At fixed pitch the same vertical end of every corner is nearest the lens.
+        double y = offset.y() + Math.copySign(height, angle);
+        double inset = slope * y * Math.sin(angle) * Math.cos(half);
+        double center = Math.atan2(-offset.x(), offset.z());
+        double lower = center - Math.PI, upper = center + Math.PI;
+        for (int i = 0; i < 4; i++) {
+            double x = offset.x() + ((i & 1) == 0 ? -width : width);
+            double z = offset.z() + ((i & 2) == 0 ? -width : width);
+            double bearing = unwrap(Math.atan2(-x, z), center);
+            double distance = Math.max(1e-9, Math.hypot(x, z));
+            double allowance = half - Math.asin(Math.clamp(inset / distance, -1, 1));
+            lower = Math.max(lower, bearing - allowance);
+            upper = Math.min(upper, bearing + allowance);
+        }
+        return Math.toDegrees(fitAngle(unwrap(Math.toRadians(yaw), center), lower, upper));
+    }
+
+    private static double unwrap(double angle, double center) {
+        return center + Math.IEEEremainder(angle - center, 2 * Math.PI);
+    }
+
+    // If even a centered shot is too tight, share the overflow between the edges.
+    private static double fitAngle(double angle, double lower, double upper) {
+        return lower <= upper ? Math.clamp(angle, lower, upper) : (lower + upper) * .5;
     }
 
     private boolean fitsWidth(Pose pose, Vec offset, double width, double height) {
@@ -77,7 +105,7 @@ record Projection(double horizontal, double vertical) {
         double down = Math.atan2(bottom, bottom < 0 ? depth - radius : depth + radius);
         double half = Math.atan(vertical * .92);
         double lower = -down - half, upper = -up + half;
-        double pitch = lower <= upper ? Math.clamp(Math.toRadians(pose.pitch()), lower, upper) : (lower + upper) * .5;
+        double pitch = fitAngle(Math.toRadians(pose.pitch()), lower, upper);
         return new Pose(pose.position(), pose.yaw(), Math.toDegrees(pitch));
     }
 

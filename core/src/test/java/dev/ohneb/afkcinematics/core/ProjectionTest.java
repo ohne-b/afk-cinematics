@@ -43,6 +43,42 @@ class ProjectionTest {
         assertFalse(lens.fits(new Pose(Vec.ZERO, 0, 0), new Vec(0, 0, -5), .7, 1, 1));
     }
 
+    @Test void broadsideRecoveryEasesBackToCenterAtCloseRange() {
+        for (double fov : new double[]{59.5, 70, 140}) {
+            var lens = Projection.perspective(fov, 16.0 / 9, true);
+            Pose previous = null;
+            for (int step = 80; step <= 320; step++) {
+                double reach = step * .01;
+                Vec camera = new Vec(14, 1, 0).scale(reach / Math.sqrt(197));
+                Vec aim = new Vec(0, .2, 1.75).scale(Math.min(1, reach / 3));
+                Pose view = Pose.lookingAt(camera, lens.frame(camera, Vec.ZERO, aim, .6, 1.26));
+                if (previous != null) {
+                    assertEquals(previous.yaw(), view.yaw(), .6, "Yaw snapped at " + reach);
+                    assertEquals(previous.pitch(), view.pitch(), .3, "Pitch snapped at " + reach);
+                }
+                previous = view;
+            }
+        }
+    }
+
+    @Test void closeEscortSharesOverflowWhenTheBodyNoLongerFits() {
+        var lens = Projection.perspective(70, .5, true);
+        Vec aim = new Vec(0, .2, .625);
+        for (int angle : new int[]{65, 179, -175, -65}) {
+            Vec camera = new Vec(0, .1625, -2.6).rotateY(angle);
+            Pose previous = null;
+            for (int i = 0; i < 80; i++) {
+                Vec subject = new Vec(0, i * .01, 0);
+                Pose view = Pose.lookingAt(camera, lens.frame(camera, subject, aim, .6, 1.26));
+                if (previous != null) {
+                    assertEquals(0, Math.IEEEremainder(view.yaw() - previous.yaw(), 360), .2);
+                    assertEquals(previous.pitch(), view.pitch(), .3);
+                }
+                previous = view;
+            }
+        }
+    }
+
     @Test void pitchedTrailKeepsIntermediateLeadAsThePlayerJumps() {
         var lens = Projection.perspective(30, 16.0 / 9, true);
         Vec camera = new Vec(2.2231309316, 2.275, -6.1080020351);
