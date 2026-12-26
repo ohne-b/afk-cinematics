@@ -213,7 +213,7 @@ public final class MovingGeometry implements Geometry {
         double movement = activity.walking() ? carried.distance(from) : target.distance(previous.target);
         double limit = Math.max(.001, activity.walking() ? movement + elapsed * 6 : movement * 1.5 + elapsed * 12);
         if (activity.travel()) {
-            Vec eased = ease(from, carried, point, limit);
+            Vec eased = ease(from, carried, steeringPoint(carried, point), limit);
             if (route.usable(eased, 0) && route.connected(eased)) return eased;
         }
         adjustmentVelocity = Vec.ZERO;
@@ -222,6 +222,17 @@ public final class MovingGeometry implements Geometry {
         double distance = from.distance(point);
         Vec step = distance > limit ? from.lerp(point, limit / distance) : point;
         return route.usable(step, 0) && route.connected(step) ? step : null;
+    }
+
+    // Approach a change of side along an arc. Easing straight across the rider
+    // can put the camera almost overhead and reverse its yaw in one frame.
+    private Vec steeringPoint(Vec carried, Vec point) {
+        Vec a = carried.subtract(target), b = point.subtract(target);
+        double dot = a.x() * b.x() + a.z() * b.z();
+        double cross = a.x() * b.z() - a.z() * b.x();
+        if (dot >= Math.abs(cross)) return point;
+        double angle = Math.toDegrees(Math.atan2(cross, dot));
+        return target.add(b.rotateY(Math.copySign(45, angle) - angle));
     }
 
     private Vec ease(Vec from, Vec carried, Vec point, double limit) {

@@ -67,6 +67,30 @@ class RearTurnTest {
         assertTrue(rig.cuts() - session.take() <= maxRecoveries, context + " made " + rig.cuts() + " cuts");
     }
 
+    @Test void flightSteersAroundTheRiderWhenTheClearSideChanges() {
+        for (int side : new int[]{-1, 1}) {
+            var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);
+            rig.framing(Scene.Kind.FLIGHT, false);
+            rig.course(0);
+            var left = new Pose(new Vec(-14 * side, 3, -.25), 0, 0);
+            var right = new Pose(new Vec(14 * side, 3, -.25), 0, 0);
+            Pose previous = rig.apply(left, Vec.ZERO, 1, false);
+            for (int frame = 1; frame <= 60; frame++) {
+                double time = frame / 15.0;
+                var rider = new Vec(0, 0, 35 * time);
+                assertTrue(rig.follow(rider, Math.round(time * 1e9), false, false));
+                Pose next = rig.apply(frame <= 15 ? left : right, Vec.ZERO, 1, false);
+                assertNotNull(next);
+                assertTrue(next.position().z() <= rider.z());
+                assertTrue(Math.abs(Math.IEEEremainder(next.yaw() - previous.yaw(), 360)) < 20,
+                    "Camera swung over the rider at frame " + frame);
+                previous = next;
+            }
+            assertTrue(side * previous.position().x() > 5, "Camera never reached the new side");
+            assertEquals(1, rig.cuts());
+        }
+    }
+
     @Test void blockedRearDestinationKeepsTheClearSideAlternative() {
         enum Obstacle { SOLID, SIGHTLINE, LOWER_BODY }
         for (Obstacle obstacle : Obstacle.values()) {
