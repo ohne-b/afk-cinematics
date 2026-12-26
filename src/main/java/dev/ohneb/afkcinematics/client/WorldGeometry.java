@@ -81,6 +81,8 @@ public final class WorldGeometry implements Geometry {
             && live.distance(scene.focus()) < 2.5 && visible(camera, live);
     }
 
+    @Override public double baseFov() { return Minecraft.getInstance().options.fov().get(); }
+
     @Override public double viewQuality(Pose view) {
         Vec point = view.position();
         BlockPos block = BlockPos.containing(point.x(), point.y(), point.z());

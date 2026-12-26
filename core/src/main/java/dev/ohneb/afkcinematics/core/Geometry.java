@@ -8,11 +8,13 @@ public interface Geometry {
     default boolean clear(Vec from, Vec to) { return clear(from, to, 0); }
     default boolean visible(Vec camera, Vec subject) { return visible(camera, subject, 0); }
     default Geometry forScene(Scene scene) { return this; }
+    default double baseFov() { return 70; }
 
     default Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return null; }
     default Scene wildlife(Vec anchor, double bearing, String lastSpecies, int probe) { return null; }
     default boolean available(Scene scene, Vec camera) { return true; }
-    default double viewQuality(Pose view) { return 0; }
+    // A geometry without visual samples ranks all clear shots equally.
+    default double viewQuality(Pose view) { return 5; }
 
     /** Bound both the moving aim and any subjects that must stay visible independently of it. */
     default boolean valid(Shot shot, Vec entry, Vec... subjects) {

@@ -285,6 +285,8 @@ public final class MovingGeometry implements Geometry {
         return world.visible(from.rotateY(course.heading()).add(origin), to.rotateY(course.heading()).add(target), margin);
     }
 
+    @Override public double baseFov() { return world.baseFov(); }
+
     @Override public double viewQuality(Pose view) {
         Vec position = view.position().rotateY(course.heading()).add(origin);
         return world.viewQuality(new Pose(position, view.yaw() + course.heading(), view.pitch()));

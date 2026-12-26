@@ -103,7 +103,7 @@ final class ShotPlanner {
         if (search == null) {
             selected = nextScene(geometry);
             if (selected == null) return null;
-            search = new ShotSearch(selected, bearing, config, history.lastType(), random);
+            search = new ShotSearch(selected, bearing, config, history.lastType(), random, geometry.baseFov());
             search.prioritize(history);
             attempts = 0;
         }

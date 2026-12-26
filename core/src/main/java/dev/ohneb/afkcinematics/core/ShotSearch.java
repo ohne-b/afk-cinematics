@@ -19,10 +19,16 @@ public final class ShotSearch {
     private final List<Shot.Type> types;
     private final List<Vec> offsets = new ArrayList<>();
     private final Random random;
+    private final double distanceScale;
     private int attempt;
 
     public ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
+        this(scene, bearing, config, last, random, 70);
+    }
+
+    ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random, double baseFov) {
         this.scene = scene;
+        distanceScale = scene.scenery() ? 1 : Projection.distanceScale(config.fieldOfView(baseFov));
         this.motion = config.motion;
         this.pace = config.pace;
         this.random = random;
@@ -64,11 +70,13 @@ public final class ShotSearch {
 
     void prioritize(ShotHistory history) {
         types.sort(Comparator.comparingInt(history::lastUse));
-        if (scene.scenery() || history.empty()) return;
+        if (scene.scenery()) return;
         // Compare whole compositions. Keep the last ring in reserve for cramped rooms.
         var wide = offsets.subList(0, offsets.size() - PLAYER_ANGLES.size());
-        wide.sort(Comparator.comparingDouble(offset ->
-            history.viewPenalty(Pose.lookingAt(scene.focus().add(offset), scene.focus()), false)));
+        // Open on a readable full-body view, then vary both angle and distance.
+        if (history.empty()) wide.sort(Comparator.comparingLong(offset -> Math.round(offset.length())));
+        else wide.sort(Comparator.comparingDouble(offset ->
+            history.viewPenalty(Pose.lookingAt(scene.focus().add(offset.scale(distanceScale)), scene.focus()), false)));
     }
 
     static int playerAttempts(CinematicConfig config) {
@@ -85,6 +93,7 @@ public final class ShotSearch {
         Vec offset = offsets.get(index / types.size());
         Shot candidate = CameraMove.compose(scene, type, offset, motion, pace, random);
         if (candidate == null) return null;
+        candidate = candidate.scaleAbout(scene.focus(), distanceScale);
         boolean clear = scene.scenery()
             ? geometry.valid(candidate, candidate.start())
             : geometry.valid(candidate, candidate.start(), scene.focus());
