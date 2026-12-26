@@ -34,11 +34,19 @@ class LensTest {
         for (double aspect : new double[]{.5, 16.0 / 9, 32.0 / 9}) {
             double halfHeight = .05 * Math.tan(Math.toRadians(140) / 2);
             var corner = new Vec(halfHeight * aspect, halfHeight, .05);
-            assertTrue(config.cameraRadius(aspect) > corner.length(), "The wider near plane escaped camera clearance");
+            assertTrue(config.cameraRadius(aspect, 100) > corner.length(), "The wider near plane escaped camera clearance");
         }
         config.useGameFov = true;
         assertEquals(100, config.fieldOfView(100));
         assertEquals(75, config.fieldOfView(75));
+    }
+
+    @Test void ultrawideGameLensAlsoClearsTheNearPlane() {
+        var config = new CinematicConfig();
+        double aspect = 32.0 / 9;
+        double half = .05 * Math.tan(Math.toRadians(55));
+        assertTrue(config.cameraRadius(aspect, 110) > new Vec(half * aspect, half, .05).length());
+        assertEquals(.25, config.cameraRadius(aspect, 70));
     }
 
     @Test void aSceneryLensChangesOnlyWithAnAppliedTake() {

@@ -45,10 +45,9 @@ public final class CinematicConfig {
         return useGameFov ? normal : Math.clamp(customFov, 30, 140);
     }
 
-    public double cameraRadius(double aspect) {
-        if (useGameFov) return .25;
+    public double cameraRadius(double aspect, double normalFov) {
         // Enclose the .05-block near-plane corners at any camera rotation.
-        double halfHeight = .05 * Math.tan(Math.toRadians(fieldOfView(70)) / 2);
+        double halfHeight = .05 * Math.tan(Math.toRadians(fieldOfView(normalFov)) / 2);
         return Math.max(.25, Math.sqrt(.05 * .05 + halfHeight * halfHeight * (1 + aspect * aspect)) + .001);
     }
 }
