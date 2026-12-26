@@ -2,7 +2,7 @@ package dev.ohneb.afkcinematics.core;
 
 /** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
-    private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60};
+    private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60, 75, -75, 85, -85};
 
     private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
 
