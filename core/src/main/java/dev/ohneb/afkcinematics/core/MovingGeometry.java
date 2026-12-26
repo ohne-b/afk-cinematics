@@ -15,6 +15,7 @@ public final class MovingGeometry implements Geometry {
     private double elapsed;
     private Applied previous;
     private int cuts;
+    private boolean held, recenterOnCut;
 
     private Vec adjustmentVelocity = Vec.ZERO;
     private Vec avoidance;
@@ -36,6 +37,7 @@ public final class MovingGeometry implements Geometry {
         if (this.activity != activity) {
             resetRoute();
             roadsideFinished = true;
+            recenterOnCut = previous != null;
         }
         this.activity = activity;
         this.frontViews = frontViews;
@@ -50,19 +52,28 @@ public final class MovingGeometry implements Geometry {
         roadsideFinished = roadsideLeaving = false;
     }
 
+    public void groundedAt(double height) {
+        if (activity.walking()) motion.groundedAt(height);
+    }
+
     public boolean follow(Vec next, long now, boolean capture, boolean grounded) {
-        if (now < updated || next.distance(target) > 16 || next.distance(origin) > 24) return false;
-        elapsed = capture ? 0 : Math.min(.25, (now - updated) / 1e9);
+        long nanos = now - updated;
+        if (nanos < 0 || next.distance(target) > 16 || next.distance(origin) > 24) return false;
+        double step = nanos / 1e9;
+        elapsed = capture ? 0 : Math.min(.25, step);
         target = next;
         updated = now;
         if (capture) {
-            motion.hold(next);
+            held = true;
+            motion.hold(next, !activity.walking() || grounded);
             adjustmentVelocity = Vec.ZERO;
             return true;
         }
         Vec before = origin;
         if (course.active() && activity.travel()) {
-            origin = motion.follow(next, elapsed, activity.walking(), grounded);
+            // The translation filter solves an entire linear step exactly. Capping it
+            // exaggerates the measured speed after a slow frame or pause.
+            origin = motion.follow(next, step, activity.walking(), grounded);
         } else {
             origin = origin.lerp(next, 1 - Math.exp(-elapsed / .08));
             motion.reset(origin);
@@ -70,7 +81,7 @@ public final class MovingGeometry implements Geometry {
         Vec arm = previous == null ? null : previous.pose.position().subtract(origin);
         course.update(elapsed, activity.travel(), arm == null ? 10 : Math.hypot(arm.x(), arm.z()));
         if (elapsed > 0) {
-            Vec measured = origin.subtract(before).scale(1 / elapsed);
+            Vec measured = origin.subtract(before).scale(1 / step);
             velocity = velocity.lerp(measured, 1 - Math.exp(-elapsed * 5));
         }
         return true;
@@ -103,8 +114,16 @@ public final class MovingGeometry implements Geometry {
             Vec eye = previous.pose.position();
             return valid(eye, eye, previous.focus) ? previous.pose : null;
         }
-        boolean cut = previous == null || take != previous.take;
+        boolean recover = held && needsCaptureCut();
+        held = false;
+        boolean cut = previous == null || take != previous.take || recover;
         if (cut) {
+            if (recenterOnCut || recover) {
+                motion.reset(target);
+                origin = target;
+                velocity = Vec.ZERO;
+                recenterOnCut = false;
+            }
             resetRoute();
             course.snap();
         }
@@ -127,6 +146,14 @@ public final class MovingGeometry implements Geometry {
             roadsideFinished = true;
         }
         return travel(route, point, aim, take);
+    }
+
+    private boolean needsCaptureCut() {
+        if (previous == null || !activity.travel() || !course.active()) return false;
+        if (roadside != null && !roadsideFinished) return !fits(previous.pose, target, .92);
+        // A large catch-up would whip the camera past the rider. Keep small holds continuous.
+        double drift = target.distance(previous.target);
+        return drift > 3 || drift > .5 && fits(previous.pose, previous.target, 1) && !fits(previous.pose, target, 1);
     }
 
     private boolean valid(Vec from, Vec point, Vec aim) {

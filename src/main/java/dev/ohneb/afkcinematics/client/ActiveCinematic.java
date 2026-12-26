@@ -107,7 +107,13 @@ final class ActiveCinematic {
 
     void tick(long now) {
         updateActivity();
+        if (activity.walking() && !session.capturing() && grounded()) rig.groundedAt(context.subject(1).y());
         session.tick(now);
+    }
+
+    private boolean grounded() {
+        var mount = context.player.getVehicle();
+        return mount == null ? context.player.onGround() : mount.onGround();
     }
 
     boolean prepareFrame(Minecraft client, float delta, long now) {
@@ -126,8 +132,7 @@ final class ActiveCinematic {
         float partial = context.world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
         Vec subject = context.subject(partial);
         rig.framing(activity, config.frontTravel);
-        if (!rig.follow(subject, now, session.capturing(), mount == null ? player.onGround() : mount.onGround()))
-            return false;
+        if (!rig.follow(subject, now, session.capturing(), grounded())) return false;
         if (!session.capturing() && session.showing() && rig.needsReframe(activity)) session.handoffSoon(now);
         bobber = sameCast() ? target(partial, subject) : null;
         if (bobber != null) session.fishing(bobber);
