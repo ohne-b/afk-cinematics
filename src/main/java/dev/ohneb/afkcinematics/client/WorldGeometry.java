@@ -4,12 +4,16 @@ import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.ViewQuality;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -17,12 +21,14 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class WorldGeometry implements Geometry {
+    /** Inside this radius vanilla can omit the selected player model. */
+    public static final double DETACH_DISTANCE = .8;
     private enum Medium { DRY, SUBMERGED, PLAYER }
     private static final Direction.Axis[] AXES = Direction.Axis.values();
     private final ClientLevel level;
     private final Medium medium;
     private final WorldGeometry[] views;
-    private java.util.List<net.minecraft.world.entity.Mob> animals = java.util.List.of();
+    private java.util.List<Mob> animals = java.util.List.of();
 
     public WorldGeometry(ClientLevel level) { this(level, false); }
 
@@ -49,18 +55,26 @@ public final class WorldGeometry implements Geometry {
         return WorldScenery.probe(level, this, anchor, original, bearing, probe);
     }
 
+    private static boolean eligible(Mob animal) {
+        var category = animal.getType().getCategory();
+        return (category == MobCategory.CREATURE || category == MobCategory.AMBIENT)
+            && animal.isAlive() && !animal.isInvisible() && !animal.isPassenger() && !animal.hasCustomName()
+            && animal.getTarget() == null && !animal.isInWater();
+    }
+
+    private static String species(Mob animal) {
+        return BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).toString();
+    }
+
     @Override public Scene wildlife(Vec anchor, double bearing, String lastSpecies, int probe) {
-        if (probe == 0) animals = level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
-            new AABB(vector(anchor), vector(anchor)).inflate(18, 8, 18), entity -> {
-                var category = entity.getType().getCategory();
-                return (category == net.minecraft.world.entity.MobCategory.CREATURE
-                    || category == net.minecraft.world.entity.MobCategory.AMBIENT)
-                    && entity.isAlive() && !entity.isInvisible() && !entity.isPassenger() && !entity.hasCustomName()
-                    && entity.getTarget() == null && !entity.isInWater() && entity.getDeltaMovement().lengthSqr() < .025
-                    && !net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString().equals(lastSpecies);
-            }).stream().limit(8).toList();
+        if (probe == 0) {
+            var area = new AABB(vector(anchor), vector(anchor)).inflate(18, 8, 18);
+            animals = level.getEntitiesOfClass(Mob.class, area, animal -> eligible(animal)
+                && animal.getDeltaMovement().lengthSqr() < .025 && !species(animal).equals(lastSpecies))
+                .stream().limit(8).toList();
+        }
         if (animals.isEmpty()) return null;
-        var animal = animals.get(probe % animals.size());
+        Mob animal = animals.get(probe % animals.size());
         Vec focus = point(animal.position().add(0, animal.getBbHeight() * .55, 0));
         double angle = Math.toRadians(bearing + probe * 137.5);
         double radius = Math.clamp(animal.getBbWidth() * 5, 5, 9);
@@ -68,18 +82,26 @@ public final class WorldGeometry implements Geometry {
         double quality = WorldScenery.quality(level, camera, focus, false, false);
         if (quality < 4 || !clear(camera, camera) || !visible(camera, focus, .15)) return null;
         return new Scene(focus, camera, Scene.Kind.WILDLIFE, quality,
-            new Scene.Animal(animal.getId(), animal.getUUID(), net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).toString()));
+            new Scene.Animal(animal.getId(), animal.getUUID(), species(animal)));
     }
 
     @Override public boolean available(Scene scene, Vec camera) {
         if (scene == null || scene.animal() == null) return true;
-        var animal = level.getEntity(scene.animal().id());
-        if (animal == null || !animal.getUUID().equals(scene.animal().uuid()) || !animal.isAlive() || animal.isInvisible()) return false;
+        if (!(level.getEntity(scene.animal().id()) instanceof Mob animal)
+            || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return false;
         var block = animal.blockPosition();
-        Vec live = point(animal.position().add(0, animal.getBbHeight() * .55, 0));
-        return level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)
-            && live.distance(scene.focus()) < 2.5 && visible(camera, live);
+        if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
+        Vec center = point(animal.getBoundingBox().getCenter());
+        if (center.distance(scene.focus()) >= 2.5 || !visible(camera, center)) return false;
+        var client = Minecraft.getInstance();
+        var window = client.getWindow();
+        double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
+        var config = AfkCinematics.config();
+        return ViewQuality.frames(Pose.lookingAt(camera, scene.focus()), center, animal.getBbWidth(), animal.getBbHeight(),
+            config.fieldOfView(WorldLens.narrowest(client)), aspect, config.letterbox);
     }
+
+    @Override public double baseFov() { return Minecraft.getInstance().options.fov().get(); }
 
     @Override public double viewQuality(Pose view) {
         Vec point = view.position();
@@ -101,6 +123,15 @@ public final class WorldGeometry implements Geometry {
         double distance = start.distanceTo(end);
         if (distance > 16 || !(margin >= 0 && margin <= 16)) return false;
         double padding = radius + margin;
+        // A scenery pass can sweep through the idle player even in empty terrain.
+        // Keep the eye-level fallback while the entire segment stays in first person.
+        var player = client.player;
+        if (medium != Medium.PLAYER && player != null && player.level() == level
+            && intersects(player.getBoundingBox().inflate(padding), start, end)) {
+            Vec3 eye = player.getEyePosition();
+            if (client.getCameraEntity() != player
+                || Math.max(eye.distanceTo(start), eye.distanceTo(end)) + margin >= DETACH_DISTANCE) return false;
+        }
         return level.getWorldBorder().isWithinBounds(new AABB(start, end).inflate(padding))
             && trace(start, end, distance, padding, medium == Medium.SUBMERGED);
     }

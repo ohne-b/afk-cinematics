@@ -6,6 +6,7 @@
 - Keep shots moving through turns and short stalls, follow cast and mount changes immediately, and fall back when wildlife leaves the frame. (#70)
 - Preserve F5 changes during filming, restore the HUD on the exit frame and prevent wake clicks and chat keys from interfering with the next input. (#71)
 - Edit settings with vanilla controls, keep changes through resizing and key bindings, and retry or cancel a failed save. (#72)
+- Start closer to the player, shuffle each round of shots and check scenery throughout the move. Keep passes clear of the player model. (#73)
 
 ## 0.1.0-alpha.1
 

@@ -7,6 +7,11 @@ record Projection(double horizontal, double vertical) {
         return new Projection(slope * aspect, slope * (bars ? 1 - 2 * Letterbox.BAR_HEIGHT : 1));
     }
 
+    // Choose a distance once per search, independently of live sprint and water modifiers.
+    static double distanceScale(double fov) {
+        return Math.clamp(Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov) * .5), .4, 1);
+    }
+
     record Axes(Vec forward, Vec right, Vec up) {
         static Axes of(Pose pose) {
             double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());

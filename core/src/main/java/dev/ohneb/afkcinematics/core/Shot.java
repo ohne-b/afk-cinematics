@@ -22,6 +22,16 @@ public record Shot(Type type, Vec start, Vec control, Vec end, Vec focusStart, V
             || !Double.isFinite(duration) || duration <= 0) throw new IllegalArgumentException("Invalid shot");
     }
 
+    Shot scaleAbout(Vec subject, double scale) {
+        if (scale == 1) return this;
+        return new Shot(type, subject.lerp(start, scale), subject.lerp(control, scale), subject.lerp(end, scale),
+            subject.lerp(focusStart, scale), subject.lerp(focusEnd, scale), duration);
+    }
+
+    boolean inRange(Vec anchor) {
+        return Scene.inRange(start, anchor) && Scene.inRange(control, anchor) && Scene.inRange(end, anchor);
+    }
+
     public Pose sample(double seconds) {
         double t = progress(seconds);
         Vec position = start.scale((1 - t) * (1 - t))

@@ -2,7 +2,6 @@ package dev.ohneb.afkcinematics.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
@@ -14,6 +13,7 @@ final class TravelSearch {
     private final Random random;
     private final List<Shot.Type> types;
     private final int firstSide;
+    private double distanceScale;
     private int attempt;
 
     TravelSearch(Vec subject, Scene.Kind kind, CinematicConfig config, ShotHistory history, Random random) {
@@ -29,13 +29,14 @@ final class TravelSearch {
             || following && history.lastType() != null && history.lastType().fixedTravel()));
         if (types.isEmpty()) types.add(Shot.Type.STILL);
         Collections.shuffle(types, random);
-        types.sort(Comparator.comparingInt(history::lastUse));
+        history.prioritize(types);
     }
 
     boolean exhausted() { return attempt >= types.size() * 6; }
 
     ShotPlanner.Plan next(Geometry geometry) {
         if (exhausted()) return null;
+        if (attempt == 0) distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
         int index = attempt++;
         Shot.Type type = types.get(index % types.size());
         int view = index / types.size();
@@ -54,13 +55,20 @@ final class TravelSearch {
             Scene scene = new Scene(subject, start, kind, 0);
             return geometry.valid(shot, start) ? new ShotPlanner.Plan(shot, scene) : null;
         }
+        boolean centeredCart = kind == Scene.Kind.MINECART && type == Shot.Type.TRAIL && view >= 4;
         double distance = switch (type) {
             case LOW_ESCORT -> flying ? 12 : 8;
             case HIGH_TRAIL -> 20;
             case BROADSIDE -> flying ? 20 : 14;
             case WIDE_TRACK -> flying ? 23 : 19;
             default -> flying ? 15 : 10;
-        } * scale * (close ? .65 : 1);
+        } * (close ? .65 : 1);
+        // Keep a useful working distance for each style, then try shorter obstacle fallbacks.
+        if (!centeredCart) {
+            double minimum = flying ? 7.5 : close ? 3.5 : 5;
+            scale *= Math.max(minimum / distance, distanceScale);
+        }
+        distance *= scale;
         double height = switch (type) {
             case TRAIL -> kind == Scene.Kind.FOLLOW ? 3.5 : flying ? 3 : 1.5;
             case LOW_ESCORT -> flying ? -.4 : .5;
@@ -78,7 +86,6 @@ final class TravelSearch {
             case LEAD -> 155 * side;
             default -> 55 * side;
         };
-        boolean centeredCart = kind == Scene.Kind.MINECART && type == Shot.Type.TRAIL && view >= 4;
         if (centeredCart) {
             // Keep the closest fallback inside a straight rail tunnel.
             angle = 0;
