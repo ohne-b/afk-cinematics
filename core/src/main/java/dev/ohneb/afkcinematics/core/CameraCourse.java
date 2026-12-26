@@ -38,9 +38,9 @@ final class CameraCourse {
         return true;
     }
 
-    Vec offset(Vec local) {
+    Vec offset(Vec local, double minimum) {
         double radius = Math.hypot(local.x(), local.z());
-        double length = radius <= 3 ? 1 : Math.max(scale, 3 / radius);
+        double length = radius <= minimum ? 1 : Math.max(scale, minimum / radius);
         return new Vec(local.x() * length, local.y(), local.z() * length).rotateY(heading);
     }
 

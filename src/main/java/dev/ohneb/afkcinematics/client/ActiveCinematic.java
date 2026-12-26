@@ -53,7 +53,7 @@ final class ActiveCinematic {
             bobber = target(1, subject);
             session = new CinematicSession(Vec.ZERO, rig.local(context.vanillaPose), course, config, rig, random, activity, bobber);
         }
-        session.tick(now);
+        tick(now);
     }
 
     boolean fishing() { return activity == Scene.Kind.FISHING; }
@@ -107,6 +107,8 @@ final class ActiveCinematic {
 
     void tick(long now) {
         updateActivity();
+        // The first tick after entry or mounting can already select a travel shot.
+        if (rig != null) updateViewport(Minecraft.getInstance());
         if (activity.walking() && !session.capturing() && grounded()) rig.groundedAt(context.subject(1).y());
         session.tick(now);
     }
@@ -116,10 +118,7 @@ final class ActiveCinematic {
         return mount == null ? context.player.onGround() : mount.onGround();
     }
 
-    boolean prepareFrame(Minecraft client, float delta, long now) {
-        appliedCamera = null;
-        // A hook or mount can disappear after planning and before this frame commits the shot.
-        updateActivity();
+    private void updateViewport(Minecraft client) {
         var window = client.getWindow();
         var player = context.player;
         var mount = player.getVehicle();
@@ -127,8 +126,16 @@ final class ActiveCinematic {
         double height = Math.max(player.getBbHeight() * .7, mount == null ? 0 : mount.getBbHeight() + .5);
         session.viewport(config.fieldOfView(WorldLens.narrowest(client)),
             (double)window.getWidth() / Math.max(1, window.getHeight()), config.letterbox, width, height);
+    }
+
+    boolean prepareFrame(Minecraft client, float delta, long now) {
+        appliedCamera = null;
+        // A hook or mount can disappear after planning and before this frame commits the shot.
+        updateActivity();
+        updateViewport(client);
         if (rig == null) return true;
 
+        var player = context.player;
         float partial = context.world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
         Vec subject = context.subject(partial);
         rig.framing(activity, config.frontTravel);

@@ -12,6 +12,16 @@ record Projection(double horizontal, double vertical) {
         return Math.clamp(Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov) * .5), .4, 1);
     }
 
+    // A centered view must fit the body even at an oblique angle. Bound its vertical
+    // projection by the enclosing sphere and its lateral span by the horizontal diagonal.
+    double trackingDistance(double width, double height) {
+        double span = Math.sqrt(2) * width;
+        double radius = Math.hypot(span, height);
+        double across = radius + span / horizontal;
+        double upright = radius * Math.hypot(1, 1 / vertical);
+        return Math.max(across, upright);
+    }
+
     record Axes(Vec forward, Vec right, Vec up) {
         static Axes of(Pose pose) {
             double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());

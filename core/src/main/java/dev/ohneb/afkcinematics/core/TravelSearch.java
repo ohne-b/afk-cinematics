@@ -13,7 +13,7 @@ final class TravelSearch {
     private final Random random;
     private final List<Shot.Type> types;
     private final int firstSide;
-    private double distanceScale;
+    private double distanceScale, framingDistance;
     private int attempt;
 
     TravelSearch(Vec subject, Scene.Kind kind, CinematicConfig config, ShotHistory history, Random random) {
@@ -36,7 +36,13 @@ final class TravelSearch {
 
     ShotPlanner.Plan next(Geometry geometry) {
         if (exhausted()) return null;
-        if (attempt == 0) distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
+        if (attempt == 0) {
+            double fov = config.fieldOfView(geometry.baseFov());
+            distanceScale = Math.max(.5, Projection.distanceScale(fov));
+            framingDistance = geometry instanceof MovingGeometry moving
+                ? moving.trackingDistance()
+                : Projection.perspective(fov, 16.0 / 9, config.letterbox).trackingDistance(.6, 1.3) + 1.25;
+        }
         int index = attempt++;
         Shot.Type type = types.get(index % types.size());
         int view = index / types.size();
@@ -66,6 +72,7 @@ final class TravelSearch {
         // Keep a useful working distance for each style, then try shorter obstacle fallbacks.
         if (!centeredCart) {
             double minimum = flying ? 7.5 : close ? 3.5 : 5;
+            if (view < 2) minimum = Math.max(minimum, framingDistance);
             scale *= Math.max(minimum / distance, distanceScale);
         }
         distance *= scale;

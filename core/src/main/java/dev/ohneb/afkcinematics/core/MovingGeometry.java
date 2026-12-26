@@ -23,8 +23,9 @@ public final class MovingGeometry implements Geometry {
     private RoadsideView roadside;
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
-    private double worldFov = 180, fov = 70, bodyWidth = .8, bodyHeight = 1.3;
-    private Projection projection = Projection.perspective(fov, 16.0 / 9, true);
+    private double minimumArm = 3;
+    private double worldFov = 180, bodyWidth = .8, bodyHeight = 1.3;
+    private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
     public MovingGeometry(Geometry world, Vec origin, long now) {
         this.world = world;
@@ -126,8 +127,9 @@ public final class MovingGeometry implements Geometry {
             }
             resetRoute();
             course.snap();
+            minimumArm = Math.max(3, trackingDistance());
         }
-        Vec point = course.offset(pose.position()).add(origin);
+        Vec point = course.offset(pose.position(), minimumArm).add(origin);
         Vec aim = focus == null ? null : focus.rotateY(course.heading()).add(activity.travel() ? origin : target);
         Vec from = cut ? null : previous.pose.position();
         if (!course.active() || aim == null) {
@@ -268,10 +270,20 @@ public final class MovingGeometry implements Geometry {
     }
 
     public void viewport(double conservativeFov, double aspect, boolean bars, double width, double height) {
-        fov = Math.min(worldFov, conservativeFov);
+        double fov = Math.min(worldFov, conservativeFov);
         projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
         bodyWidth = Math.max(.6, width);
         bodyHeight = Math.max(1, height);
+    }
+
+    double trackingDistance() {
+        // Allow for the rider moving ahead of the damped tracking point.
+        double lag = switch (activity) {
+            case FLIGHT -> 3.5;
+            case RIDE -> 2.5;
+            default -> 1.25;
+        };
+        return Math.min(18, projection.trackingDistance(bodyWidth, bodyHeight) + lag);
     }
 
     private boolean fits(Pose pose, Vec body, double fill) {
