@@ -137,8 +137,7 @@ public final class CinematicInput {
             clearBindings(key);
             // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
             if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
-                && key.getType() == InputConstants.Type.KEYSYM && key.getValue() >= InputConstants.KEY_F1
-                && key.getValue() <= InputConstants.KEY_F25) {
+                && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
                 if (action == InputConstants.PRESS) stop();
                 return true;
             }

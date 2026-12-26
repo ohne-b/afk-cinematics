@@ -76,8 +76,9 @@ final class ActiveCinematic {
     boolean canMove() { return manual || activity.travel() || fishing() && context.player.isPassenger(); }
 
     boolean validActivity() {
+        // Vanilla settles the sleeper onto the mattress after the bed pose first arrives.
         if (bed != null) return context.player.isSleeping() && bed.equals(context.bed())
-            && context.player.position().distanceToSqr(anchor) <= .0001;
+            && context.player.position().distanceToSqr(Vec3.atCenterOf(bed.head())) <= .25;
         if (manual) return true;
         if (vehicle != context.player.getVehicle() || context.activity(false, activity) != activity
             || fishing() && !sameCast()) return false;
