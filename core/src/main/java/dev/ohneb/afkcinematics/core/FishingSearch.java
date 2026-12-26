@@ -2,7 +2,6 @@ package dev.ohneb.afkcinematics.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
@@ -28,7 +27,7 @@ final class FishingSearch {
         types.removeIf(type -> !type.fishingOnly());
         if (types.isEmpty()) types.add(Shot.Type.STILL);
         Collections.shuffle(types, random);
-        types.sort(Comparator.comparingInt(history::lastUse));
+        history.prioritize(types);
     }
 
     boolean exhausted() { return bobber == null || attempt >= types.size() * 6; }

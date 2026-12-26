@@ -69,14 +69,17 @@ public final class ShotSearch {
     public boolean exhausted() { return attempt >= offsets.size() * types.size(); }
 
     void prioritize(ShotHistory history) {
-        types.sort(Comparator.comparingInt(history::lastUse));
+        history.prioritize(types);
         if (scene.scenery()) return;
         // Compare whole compositions. Keep the last ring in reserve for cramped rooms.
         var wide = offsets.subList(0, offsets.size() - PLAYER_ANGLES.size());
         // Open on a readable full-body view, then vary both angle and distance.
         if (history.empty()) wide.sort(Comparator.comparingLong(offset -> Math.round(offset.length())));
-        else wide.sort(Comparator.comparingDouble(offset ->
-            history.viewPenalty(Pose.lookingAt(scene.focus().add(offset.scale(distanceScale)), scene.focus()), false)));
+        // Group the 0–10 similarity penalty into five ranks so close alternatives stay shuffled.
+        else wide.sort(Comparator.comparingLong(offset -> {
+            Vec eye = scene.focus().add(offset.scale(distanceScale));
+            return Math.round(history.viewPenalty(Pose.lookingAt(eye, scene.focus()), false) / 2.5);
+        }));
     }
 
     static int playerAttempts(CinematicConfig config) {
