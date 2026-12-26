@@ -149,17 +149,17 @@ public final class CameraGameTest implements FabricClientGameTest {
                 ((KeyboardInvoker)client.keyboardHandler).press(AfkCinematics.window(), InputConstants.RELEASE,
                     new KeyEvent(InputConstants.KEY_W, 0, 0));
                 AfkCinematics.tick();
-                require(AfkCinematics.suppressed(keyboardKey(InputConstants.KEY_W)), "Inactive release lost input protection");
+                require(CinematicInput.suppressed(keyboardKey(InputConstants.KEY_W)), "Inactive release lost input protection");
                 focused = true;
                 var toggle = ((dev.ohneb.afkcinematics.mixin.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
-                AfkCinematics.input(toggle, InputConstants.PRESS, false);
-                AfkCinematics.input(toggle, InputConstants.RELEASE, false);
+                CinematicInput.handle(toggle, InputConstants.PRESS, false);
+                CinematicInput.handle(toggle, InputConstants.RELEASE, false);
                 require(!AfkCinematics.ownsCamera() && !AfkCinematics.manualControl(), "Toggle did not end manual mode");
             });
             context.waitFor(client -> AfkCinematics.showing(), 400);
             context.runOnClient(client -> {
                 require(!AfkCinematics.manualControl(), "Idle restart retained manual controls");
-                require(AfkCinematics.suppressed(keyboardKey(InputConstants.KEY_W)) && !client.options.keyUp.isDown(),
+                require(CinematicInput.suppressed(keyboardKey(InputConstants.KEY_W)) && !client.options.keyUp.isDown(),
                     "Resuming AFK released the quarantined movement key");
                 AfkCinematics.stop();
                 AfkCinematics.config().automatic = false;
@@ -178,7 +178,7 @@ public final class CameraGameTest implements FabricClientGameTest {
             context.waitTicks(10);
             context.runOnClient(client -> {
                 require(AfkCinematics.showing(), "Background option did not preserve the cinematic");
-                AfkCinematics.mouseMoved(100, 100);
+                CinematicInput.mouseMoved(100, 100);
                 require(AfkCinematics.showing(), "Unfocused mouse movement stopped the background camera");
                 focused = true;
             });

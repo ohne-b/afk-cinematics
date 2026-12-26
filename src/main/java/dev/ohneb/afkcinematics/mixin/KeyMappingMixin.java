@@ -1,7 +1,7 @@
 package dev.ohneb.afkcinematics.mixin;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.KeyMapping;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,7 +17,7 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "setDown", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$restoredKey(boolean down, CallbackInfo ci) {
-        if (AfkCinematics.suppressed(key)) {
+        if (CinematicInput.suppressed(key)) {
             isDown = false;
             clickCount = 0;
             ci.cancel();
@@ -26,6 +26,6 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "click", at = @At("HEAD"), cancellable = true)
     private static void afkCinematics$click(InputConstants.Key key, CallbackInfo ci) {
-        if (AfkCinematics.suppressed(key)) ci.cancel();
+        if (CinematicInput.suppressed(key)) ci.cancel();
     }
 }

@@ -145,7 +145,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS, 2);
                 context.runOnClient(client -> {
                     require(!AfkCinematics.showing(), "Control-click was treated as a left-button screenshot");
-                    require(AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                    require(CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                         "Control-click did not suppress the effective Use button");
                     require(!client.options.keyUse.isDown() && !client.options.keyUse.consumeClick(),
                         "Control-click activated Use while waking the camera");
@@ -153,7 +153,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 key(context, InputConstants.KEY_LCONTROL, InputConstants.RELEASE);
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
                 context.runOnClient(client -> {
-                    require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                    require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                         "Control-click release did not clear the effective button");
                     require(!client.options.keyUse.isDown(), "Use stayed down after Control-click release");
                 });
@@ -169,7 +169,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 key(context, InputConstants.KEY_LCONTROL, InputConstants.RELEASE);
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
                 context.runOnClient(client -> {
-                    require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                    require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                         "Synthetic focus release lost the physical Control-click association");
                     require(!client.options.keyUse.isDown(), "Use stayed down after refocused Control-click release");
                 });
@@ -178,7 +178,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS, 2);
                 mouse(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS, 2);
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
-                context.runOnClient(client -> require(AfkCinematics.suppressed(
+                context.runOnClient(client -> require(CinematicInput.suppressed(
                     InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                     "Releasing Control-click forgot the still-held physical RIGHT button"));
                 key(context, InputConstants.KEY_LCONTROL, InputConstants.RELEASE);
@@ -202,9 +202,9 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 key(context, InputConstants.KEY_LCONTROL, InputConstants.RELEASE);
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
                 context.runOnClient(client -> {
-                    require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT)),
+                    require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT)),
                         "Physical release retained the old screenshot binding");
-                    require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                    require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                         "Physical release retained the new Control-click binding");
                 });
                 start(context);

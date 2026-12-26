@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.HudVisibility;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -34,13 +35,13 @@ public abstract class KeyboardMixin {
     //? if >=1.21.9 {
     private void afkCinematics$key(long window, int action, KeyEvent event, CallbackInfo ci) {
         InputConstants.Key key = InputConstants.getKey(event);
-        boolean screenshot = AfkCinematics.matches(Minecraft.getInstance().options.keyScreenshot, key);
+        boolean screenshot = CinematicInput.matches(Minecraft.getInstance().options.keyScreenshot, key);
     //?} else {
     /*private void afkCinematics$key(long window, int keyCode, int scan, int action, int modifiers, CallbackInfo ci) {
         InputConstants.Key key = InputConstants.getKey(keyCode, scan);
         boolean screenshot = keyCode == InputConstants.KEY_F2;
     *///?}
         if (window == AfkCinematics.window()
-            && AfkCinematics.input(key, action, screenshot || AfkCinematics.fabrishotKey(key))) ci.cancel();
+            && CinematicInput.handle(key, action, screenshot || CinematicInput.fabrishotKey(key))) ci.cancel();
     }
 }

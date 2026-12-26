@@ -104,13 +104,13 @@ public final class AirWaterGameTest implements FabricClientGameTest {
                 waterLoops = 0;
                 waterTransitions = 0;
                 try {
-                    var snapshot = AfkCinematics.class.getDeclaredField("cameraUnderwater");
-                    snapshot.setAccessible(true);
-                    snapshot.setBoolean(null, false);
+                    var dry = client.player.getEyePosition().add(0, 12, 0);
+                    var fluid = client.level.getFluidState(net.minecraft.core.BlockPos.containing(dry));
+                    AfkCinematics.active().audio = new CameraAudio(dry, fluid, false, false);
                     var sounds = (dev.ohneb.afkcinematics.testmixin.PlayerWaterInvoker)client.player;
                     require(sounds.updateWater() && client.player.isUnderWater(), "Audio override changed real player fluid state");
-                    require(!AfkCinematics.audioUnderwater(client.player, true), "Dry camera retained underwater audio");
-                    AmbientWaterChecks.drySnapshot(client);
+                    require(!CameraAudio.underwater(client.player, true), "Dry camera retained underwater audio");
+                    AmbientWaterChecks.verify(client, dry);
                     require(waterTransitions == 0, "Dry camera played a water exit splash");
                     AfkCinematics.stop();
                     require(sounds.updateWater() && client.player.isUnderWater(), "Restoring audio changed player fluid state");
@@ -118,8 +118,7 @@ public final class AirWaterGameTest implements FabricClientGameTest {
                     require(waterLoops == 1 && waterTransitions == 0, "Cancelling did not silently restore underwater ambience");
                     sounds.updateWater();
                     require(waterLoops == 1 && waterTransitions == 0, "Audio restoration repeated on the next update");
-                } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
-                finally { checkWaterAudio = false; }
+                } finally { checkWaterAudio = false; }
             });
             context.waitTicks(3);
             context.runOnClient(client -> require(waterAudioHistory.stream().filter(client.getSoundManager()::isActive).count() == 1,

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 //?}
 import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Minecraft;
 //? if >=1.21.9 {
@@ -65,32 +66,32 @@ public abstract class MouseMixin {
             if (owned != null) {
                 if (!Minecraft.getInstance().isWindowActive()) {
                     // Cancel permitted activity use, but retain physical ownership until a trusted release.
-                    for (InputConstants.Key released : owned) AfkCinematics.input(released, action, false);
+                    for (InputConstants.Key released : owned) CinematicInput.handle(released, action, false);
                     ci.cancel();
                     return;
                 }
                 afkCinematics$physicalButtons.remove(physicalCode);
                 for (InputConstants.Key released : owned) {
-                    if (!afkCinematics$heldByAnotherButton(released)) AfkCinematics.input(released, action, false);
+                    if (!afkCinematics$heldByAnotherButton(released)) CinematicInput.handle(released, action, false);
                 }
             }
-            if (!afkCinematics$heldByAnotherButton(key) && AfkCinematics.input(key, action, false)) ci.cancel();
+            if (!afkCinematics$heldByAnotherButton(key) && CinematicInput.handle(key, action, false)) ci.cancel();
             return;
         }
         if (owned != null && !owned.contains(key)) {
             // The new effective button must never inherit an old screenshot exemption.
-            AfkCinematics.blockInput(key);
+            CinematicInput.blockInput(key);
             owned.add(key);
             ci.cancel();
             return;
         }
         //? if >=26.2 {
-        /*boolean screenshot = AfkCinematics.matches(Minecraft.getInstance().options.keyScreenshot, key);
+        /*boolean screenshot = CinematicInput.matches(Minecraft.getInstance().options.keyScreenshot, key);
         *///?} else {
         boolean screenshot = false;
         //?}
-        boolean blocked = AfkCinematics.input(key, action, screenshot);
-        if (action == InputConstants.PRESS && AfkCinematics.retainsInput(key))
+        boolean blocked = CinematicInput.handle(key, action, screenshot);
+        if (action == InputConstants.PRESS && CinematicInput.retainsInput(key))
             afkCinematics$physicalButtons.computeIfAbsent(physicalCode, ignored -> new HashSet<>()).add(key);
         if (blocked) ci.cancel();
     }
@@ -102,16 +103,16 @@ public abstract class MouseMixin {
     @Inject(method = "onMove", at = @At("HEAD"))
     //? if >=26.3 {
     /*private void afkCinematics$move(long window, double x, double y, double dx, double dy, CallbackInfo ci) {
-        if (window == AfkCinematics.window() && !ignoreFirstMove) AfkCinematics.mouseMoved(dx, dy);
+        if (window == AfkCinematics.window() && !ignoreFirstMove) CinematicInput.mouseMoved(dx, dy);
     }
     *///?} else {
     private void afkCinematics$move(long window, double x, double y, CallbackInfo ci) {
-        if (window == AfkCinematics.window() && !ignoreFirstMove) AfkCinematics.mouseMoved(x - xpos, y - ypos);
+        if (window == AfkCinematics.window() && !ignoreFirstMove) CinematicInput.mouseMoved(x - xpos, y - ypos);
     }
     //?}
 
     @Inject(method = "onScroll", at = @At("HEAD"))
     private void afkCinematics$scroll(long window, double x, double y, CallbackInfo ci) {
-        if (window == AfkCinematics.window() && (x != 0 || y != 0)) AfkCinematics.mouseScrolled();
+        if (window == AfkCinematics.window() && (x != 0 || y != 0)) CinematicInput.mouseScrolled();
     }
 }

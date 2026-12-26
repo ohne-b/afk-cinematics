@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.mixin;
 
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CameraAudio;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.material.Fluid;
@@ -20,12 +20,12 @@ public abstract class AmbientSoundsMixin {
     //?}
         target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
     private boolean afkCinematics$water(Player player, TagKey<Fluid> tag) {
-        return AfkCinematics.ambientFluid(player, tag);
+        return CameraAudio.ambientFluid(player, tag);
     }
 
     @Redirect(method = "analyzeUnderwater", remap = false, at = @At(value = "INVOKE", remap = true,
         target = "Lnet/minecraft/world/entity/player/Player;getEyePosition()Lnet/minecraft/world/phys/Vec3;"))
     private Vec3 afkCinematics$depthOrigin(Player player) {
-        return AfkCinematics.ambientPosition(player);
+        return CameraAudio.ambientPosition(player);
     }
 }
