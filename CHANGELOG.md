@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Steadier tracking and pans on narrow screens, more consistent wide orbits, and better clearance near walls and water. (#69)
+
 ## 0.1.0-alpha.1
 
 Press **F6** to film while you walk, swim, ride, fly or fish. Press it again to return to your normal view. The key is configurable; automatic AFK views still use the idle timer.
