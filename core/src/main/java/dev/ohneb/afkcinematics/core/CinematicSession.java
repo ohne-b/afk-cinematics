@@ -75,7 +75,11 @@ public final class CinematicSession {
 
     private boolean needsPlan(long time) {
         if (shot == null || advance != Advance.SCHEDULED || shot.type().fixedTravel()) return true;
-        double lead = activity == Scene.Kind.PLAYER ? ShotPlanner.preparationSeconds(config) : 4;
+        double lead = switch (activity) {
+            case PLAYER -> ShotPlanner.preparationSeconds(config);
+            case SLEEP -> 12;
+            default -> 4;
+        };
         return time >= handoff - Math.round(lead * 1e9);
     }
 
@@ -156,6 +160,7 @@ public final class CinematicSession {
     }
 
     private boolean validDestination(Shot destination, Scene view) {
+        if (view.kind() == Scene.Kind.SLEEP) return SleepSearch.valid(geometry, view, destination, bearing);
         Geometry environment = geometry.forScene(view);
         Vec start = destination.start();
         if (view.scenery()) return environment.valid(destination, start);
@@ -168,6 +173,11 @@ public final class CinematicSession {
         // MovingGeometry validates the final transformed view, including held captures.
         if (adaptiveTravel()) return Scene.inRange(pose.position(), subject);
         Geometry environment = geometry.forScene(view);
+        if (view.kind() == Scene.Kind.SLEEP) {
+            Vec offset = SleepSearch.bodyOffset(bearing);
+            if (!geometry.available(view, pose.position()) || !environment.visible(pose.position(), subject.add(offset))
+                || !environment.visible(pose.position(), subject.subtract(offset))) return false;
+        }
         return Scene.inRange(pose.position(), subject) && environment.clear(previous, pose.position())
             && environment.visible(pose.position(), focus)
             && (view.scenery() || focus.equals(subject) || environment.visible(pose.position(), subject));

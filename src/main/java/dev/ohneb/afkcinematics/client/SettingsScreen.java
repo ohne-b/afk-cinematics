@@ -83,6 +83,7 @@ public final class SettingsScreen extends Screen {
             binding,
             toggle("frontTravel", () -> draft.frontTravel, value -> draft.frontTravel = value),
             toggle("autoFishing", () -> draft.autoFishing, value -> draft.autoFishing = value),
+            toggle("autoSleep", () -> draft.autoSleep, value -> draft.autoSleep = value),
             toggle("hideHud", () -> draft.hideHud, value -> draft.hideHud = value),
             toggle("hidePlayerNames", () -> draft.hidePlayerNames, value -> draft.hidePlayerNames = value),
             toggle("letterbox", () -> draft.letterbox, value -> draft.letterbox = value)

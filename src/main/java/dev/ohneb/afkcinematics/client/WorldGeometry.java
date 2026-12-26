@@ -45,7 +45,8 @@ public final class WorldGeometry implements Geometry {
 
     @Override public WorldGeometry forScene(Scene scene) {
         // A player view may straddle the surface; underwater scenery must remain submerged.
-        Medium selected = scene == null || !scene.scenery() ? Medium.PLAYER
+        Medium selected = scene != null && scene.kind() == Scene.Kind.SLEEP ? Medium.DRY
+            : scene == null || !scene.scenery() ? Medium.PLAYER
             : scene.kind() == Scene.Kind.WATER ? Medium.SUBMERGED : Medium.DRY;
         var view = views[selected.ordinal()];
         return view != null ? view : new WorldGeometry(level, selected, views);
@@ -86,6 +87,8 @@ public final class WorldGeometry implements Geometry {
     }
 
     @Override public boolean available(Scene scene, Vec camera) {
+        if (scene != null && scene.kind() == Scene.Kind.SLEEP)
+            return frames(camera, scene.focus(), scene.focus(), 1.8, .6);
         if (scene == null || scene.animal() == null) return true;
         if (!(level.getEntity(scene.animal().id()) instanceof Mob animal)
             || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return false;
@@ -93,11 +96,15 @@ public final class WorldGeometry implements Geometry {
         if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
         Vec center = point(animal.getBoundingBox().getCenter());
         if (center.distance(scene.focus()) >= 2.5 || !visible(camera, center)) return false;
+        return frames(camera, scene.focus(), center, animal.getBbWidth(), animal.getBbHeight());
+    }
+
+    private static boolean frames(Vec camera, Vec focus, Vec center, double width, double height) {
         var client = Minecraft.getInstance();
         var window = client.getWindow();
         double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
         var config = AfkCinematics.config();
-        return ViewQuality.frames(Pose.lookingAt(camera, scene.focus()), center, animal.getBbWidth(), animal.getBbHeight(),
+        return ViewQuality.frames(Pose.lookingAt(camera, focus), center, width, height,
             config.fieldOfView(WorldLens.narrowest(client)), aspect, config.letterbox);
     }
 

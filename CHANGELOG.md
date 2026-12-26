@@ -8,6 +8,7 @@
 - Edit settings with vanilla controls, keep changes through resizing and key bindings, and retry or cancel a failed save. (#72)
 - Start closer to the player, shuffle each round of shots and check scenery throughout the move. Keep passes clear of the player model. (#73)
 - Keep the camera steady through jumps and after screenshots. Frame the whole rider on narrow screens and avoid repeated cuts on sharp turns. (#74)
+- Start a camera view when you enter a bed. Chat and Leave Bed work normally, and you can turn sleep views off in settings. (#68)
 
 ## 0.1.0-alpha.1
 

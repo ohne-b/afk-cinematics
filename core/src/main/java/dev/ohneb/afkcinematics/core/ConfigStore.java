@@ -50,6 +50,7 @@ public final class ConfigStore {
         config.enabled = bool("enabled", config.enabled);
         config.automatic = bool("automatic", config.automatic);
         config.autoFishing = bool("autoFishing", config.autoFishing);
+        config.autoSleep = bool("autoSleep", config.autoSleep);
         config.frontTravel = bool("frontTravel", config.frontTravel);
         config.idleSeconds = integer("idleSeconds", config.idleSeconds);
         config.motion = choice("motion", config.motion);

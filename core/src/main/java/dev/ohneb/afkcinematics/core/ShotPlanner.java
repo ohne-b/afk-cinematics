@@ -17,6 +17,7 @@ final class ShotPlanner {
     private final Random random;
     private final TravelSearch travel;
     private final FishingSearch fishing;
+    private final SleepSearch sleep;
     private final ArrayDeque<Subject> subjects = new ArrayDeque<>(2);
     private final ArrayDeque<Plan> prepared = new ArrayDeque<>(2);
     private int animalProbe;
@@ -41,9 +42,13 @@ final class ShotPlanner {
         travel = activity.travel() || activity == Scene.Kind.FISHING
             ? new TravelSearch(anchor, activity, config, history, random) : null;
         fishing = activity == Scene.Kind.FISHING ? new FishingSearch(anchor, bobber, config, history, random) : null;
+        sleep = activity == Scene.Kind.SLEEP ? new SleepSearch(anchor, bearing, config, history, random) : null;
         if (travel != null) return;
 
-        if (config.subject == Subject.MIXED) {
+        if (sleep != null) {
+            // Open on the bed. Longer waits can use nearby dry scenery before falling back to the bed.
+            if (!history.empty()) subjects.add(Subject.SCENERY);
+        } else if (config.subject == Subject.MIXED) {
             boolean sceneryFirst = history.sceneryFirst(config.playerShare, random);
             subjects.add(sceneryFirst ? Subject.SCENERY : Subject.PLAYER);
             subjects.add(sceneryFirst ? Subject.PLAYER : Subject.SCENERY);
@@ -87,17 +92,17 @@ final class ShotPlanner {
 
     boolean exhausted() {
         if (travel != null) return (fishing == null || fishing.exhausted()) && travel.exhausted();
-        return subjects.isEmpty();
+        return subjects.isEmpty() && (sleep == null || sleep.exhausted());
     }
 
     Plan next(Geometry geometry) {
         if (fishing != null && !fishing.exhausted()) return fishing.next(geometry);
         if (travel != null) return travel.next(geometry);
         if (animalProbe < WILDLIFE_PROBES) return wildlife(geometry);
-        if (subjects.isEmpty()) return null;
+        if (subjects.isEmpty()) return sleep == null ? null : sleep.next(geometry);
         if (subjects.peek() == Subject.SCENERY) {
             if (scenery == null) scenery = new ScenerySearch(anchor, original, sceneryBearing, config, history, random);
-            Plan plan = scenery.next(geometry);
+            Plan plan = scenery.next(geometry, sleep != null);
             if (scenery.exhausted()) subjects.remove();
             return plan;
         }

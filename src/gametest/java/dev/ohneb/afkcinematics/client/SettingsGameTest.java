@@ -82,7 +82,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                         "A failed save should focus Retry");
                     require(screen.status().equals(text("save_error")), "Conflict hid the save failure");
                     var live = fixture.config();
-                    require(!live.music && live.autoFishing && live.idleSeconds == 30 && live.cinematicFps == 60
+                    require(!live.music && live.autoFishing && live.autoSleep && live.idleSeconds == 30 && live.cinematicFps == 60
                         && live.transition == CinematicConfig.Transition.CUT && live.customFov == 90,
                         "A failed save changed the live settings");
                     go(screen, "AFK");
@@ -147,6 +147,8 @@ public final class SettingsGameTest implements FabricClientGameTest {
         press(screen, "Leading shot: OFF");
         go(screen, "General");
         press(screen, "Start when fishing: ON");
+        press(screen, "Start when sleeping: ON");
+        require(fixture.config().autoSleep, "An unsaved sleep edit reached the live config");
         go(screen, "AFK");
         field(screen, "seconds idle").setValue("45");
         var fps = field(screen, "FPS while AFK");
@@ -307,7 +309,8 @@ public final class SettingsGameTest implements FabricClientGameTest {
     }
 
     private static void savedValues(CinematicConfig config) {
-        require(!config.autoFishing && config.idleSeconds == 47 && config.cinematicFps == 144, "Retry lost numeric edits");
+        require(!config.autoFishing && !config.autoSleep, "Retry lost automatic start settings");
+        require(config.idleSeconds == 47 && config.cinematicFps == 144, "Retry lost numeric edits");
         require(config.shots.equals(EnumSet.allOf(Shot.Type.class)), "Retry lost shot selections");
         require(config.transition == CinematicConfig.Transition.FADE && !config.useGameFov && config.customFov == 140,
             "Retry lost camera edits");

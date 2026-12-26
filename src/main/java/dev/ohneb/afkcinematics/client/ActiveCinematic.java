@@ -24,6 +24,7 @@ final class ActiveCinematic {
     final MovingGeometry rig;
     private final CinematicConfig config;
     private final Vec3 anchor;
+    private final PlayerContext.Bed bed;
     private Entity vehicle;
     private FishingHook hook;
     private Scene.Kind activity;
@@ -39,9 +40,13 @@ final class ActiveCinematic {
         anchor = context.player.position();
         Vec subject = context.subject(1);
         WorldGeometry world = new WorldGeometry(context.world);
-        activity = context.activity(manual, Scene.Kind.PLAYER);
+        bed = context.player.isSleeping() ? context.bed() : null;
+        activity = bed != null ? Scene.Kind.SLEEP : context.activity(manual, Scene.Kind.PLAYER);
         vehicle = context.player.getVehicle();
-        if (activity == Scene.Kind.PLAYER) {
+        if (bed != null) {
+            rig = null;
+            session = new CinematicSession(bed.center(), context.vanillaPose, bed.facing().toYRot(), config, world, random, activity);
+        } else if (activity == Scene.Kind.PLAYER) {
             rig = null;
             session = new CinematicSession(subject, context.vanillaPose, context.player.getYRot(), config, world, random);
         } else {
@@ -57,6 +62,8 @@ final class ActiveCinematic {
     }
 
     boolean fishing() { return activity == Scene.Kind.FISHING; }
+    boolean sleeping() { return bed != null; }
+    boolean applied() { return appliedCamera != null; }
 
     boolean sameCast() {
         return hook != null && hook == FishingActivity.hook(context.player, context.world);
@@ -69,6 +76,9 @@ final class ActiveCinematic {
     boolean canMove() { return manual || activity.travel() || fishing() && context.player.isPassenger(); }
 
     boolean validActivity() {
+        // Vanilla settles the sleeper onto the mattress after the bed pose first arrives.
+        if (bed != null) return context.player.isSleeping() && bed.equals(context.bed())
+            && context.player.position().distanceToSqr(Vec3.atCenterOf(bed.head())) <= .25;
         if (manual) return true;
         if (vehicle != context.player.getVehicle() || context.activity(false, activity) != activity
             || fishing() && !sameCast()) return false;

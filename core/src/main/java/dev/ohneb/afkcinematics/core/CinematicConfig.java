@@ -30,6 +30,7 @@ public final class CinematicConfig {
     public boolean enabled = true;
     public boolean automatic = true;
     public boolean autoFishing = true;
+    public boolean autoSleep = true;
     public boolean frontTravel = true;
     public int idleSeconds = 30;
     public Motion motion = Motion.GENTLE;
@@ -63,6 +64,7 @@ public final class CinematicConfig {
         enabled = source.enabled;
         automatic = source.automatic;
         autoFishing = source.autoFishing;
+        autoSleep = source.autoSleep;
         frontTravel = source.frontTravel;
         idleSeconds = source.idleSeconds;
         motion = source.motion;

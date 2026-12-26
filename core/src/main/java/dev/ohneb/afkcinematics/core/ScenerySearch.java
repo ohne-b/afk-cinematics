@@ -35,9 +35,10 @@ final class ScenerySearch {
 
     boolean exhausted() { return probe == Scene.PROBES && index >= Math.min(VIEWPOINTS, candidates.size()); }
 
-    ShotPlanner.Plan next(Geometry geometry) {
+    ShotPlanner.Plan next(Geometry geometry, boolean dryOnly) {
         if (probe < Scene.PROBES) {
-            consider(geometry.scenery(anchor, original, bearing, probe++));
+            Scene scene = geometry.scenery(anchor, original, bearing, probe++);
+            if (scene != null && (!dryOnly || scene.kind() != Scene.Kind.WATER)) consider(scene);
             if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(history::sceneScore).reversed());
             return null;
         }
@@ -83,7 +84,7 @@ final class ScenerySearch {
     }
 
     private void consider(Scene scene) {
-        if (scene == null || !scene.scenery() || !scene.near(anchor) || ShotSearch.stylesFor(scene, config).isEmpty()) return;
+        if (!scene.scenery() || !scene.near(anchor) || ShotSearch.stylesFor(scene, config).isEmpty()) return;
         for (int i = 0; i < candidates.size(); i++) {
             Scene other = candidates.get(i);
             if (other.focus().distance(scene.focus()) < 3 && other.vantage().distance(scene.vantage()) < 3) {

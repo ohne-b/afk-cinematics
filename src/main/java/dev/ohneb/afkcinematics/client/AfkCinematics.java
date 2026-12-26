@@ -64,6 +64,8 @@ public final class AfkCinematics {
 
     public static boolean ownsCamera() { return active != null; }
     public static boolean showing() { return active != null && active.session.showing(); }
+    public static boolean sleeping() { return active != null && active.sleeping(); }
+    public static boolean hideSleepOverlay() { return sleeping() && active.applied() && showing() && eligible(); }
     public static boolean manualControl() {
         return (manualWait > 0 || active != null && active.manual)
             && context != null && context.current(Minecraft.getInstance());
@@ -85,7 +87,7 @@ public final class AfkCinematics {
     }
 
     public static int frameLimit() {
-        if (!showing() || active.manual || active.fishing() || CinematicInput.chatting() || !eligible()) return 0;
+        if (!showing() || active.manual || active.fishing() || sleeping() || CinematicInput.chatting() || !eligible()) return 0;
         var client = Minecraft.getInstance();
         //? if >=1.21.5 {
         if (client.getFramerateLimitTracker().getThrottleReason()
@@ -127,13 +129,22 @@ public final class AfkCinematics {
         CinematicMusic.tick();
     }
 
+    static void observeSleep() {
+        if (context == null || !context.current(Minecraft.getInstance()) || !context.sleepChanged()) return;
+        stop();
+        // The bed data, chat screen and first vanilla camera pose may arrive on different ticks.
+        if (context.player.isSleeping() && config().enabled && config().autoSleep) context.sleepWait = 20;
+    }
+
     private static void tickPlayer(Minecraft client) {
+        observeSleep();
         long now = System.nanoTime();
         boolean eligible = eligible();
         CinematicInput.openPendingChat(client, eligible);
         boolean moving = active != null ? active.canMove() : manualControl() || context.activity(false, null).travel()
             || context.player.isPassenger();
-        boolean steady = context.observe(moving, allowsLook());
+        boolean inBed = context.player.isSleeping();
+        boolean steady = context.observe(moving || inBed, allowsLook() || inBed);
         if (active != null) {
             if (!eligible || !steady) stop();
             else {
@@ -141,6 +152,12 @@ public final class AfkCinematics {
                 if (active.session.ended()) stopInvalidView();
             }
             IDLE.reset(now);
+        } else if (inBed) {
+            IDLE.reset(now);
+            if (context.sleepWait > 0) {
+                if (eligible && steady && context.vanillaPose != null) start(false);
+                else context.sleepWait--;
+            }
         } else if (manualWait > 0) {
             IDLE.reset(now);
             if (eligible && steady && context.vanillaPose != null) {
@@ -169,7 +186,11 @@ public final class AfkCinematics {
         if (client.getOverlay() != null) return false;
         //?}
         var player = context.player;
-        if (!player.isAlive() || player.isSleeping() || player.isSpectator()) return false;
+        if (!player.isAlive() || player.isSpectator()) return false;
+        if (player.isSleeping()) return config().autoSleep && CinematicInput.bedScreen(screen())
+            && !player.isInLava() && !player.isOnFire() && player.hurtTime == 0
+            && (active == null ? context.sleepWait > 0 && context.bed() != null : sleeping() && active.validActivity());
+        if (sleeping()) return false;
         if (manualControl()) return true;
         return !player.isInLava() && !player.isUsingItem() && !player.isOnFire() && player.hurtTime == 0
             && !CinematicInput.busy(player) && (active == null || active.validActivity());
@@ -177,6 +198,7 @@ public final class AfkCinematics {
 
     static void start(boolean manual) {
         if (active != null || !eligible() || context.vanillaPose == null) return;
+        context.sleepWait = 0;
         active = new ActiveCinematic(context, manual, config(), RANDOM, System.nanoTime());
         if (active.session.ended()) stopInvalidView();
     }
@@ -208,6 +230,7 @@ public final class AfkCinematics {
     }
 
     public static void stop() {
+        if (context != null) context.sleepWait = 0;
         if (manualControl()) context.dismissCast();
         if (active != null && active.finishedCast() && context.current(Minecraft.getInstance()))
             CinematicMusic.finishCast(context);
@@ -240,6 +263,7 @@ public final class AfkCinematics {
         *///?} else {
         if (camera != client.gameRenderer.getMainCamera()) return null;
         //?}
+        observeSleep();
         if (active == null) {
             if (context == null || !context.current(client)) return null;
             //? if >1.21.10 {

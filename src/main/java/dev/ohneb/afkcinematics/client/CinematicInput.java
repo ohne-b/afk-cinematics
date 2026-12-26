@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 //?}
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.InBedChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
@@ -72,12 +73,21 @@ public final class CinematicInput {
         fishingUse = null;
     }
 
-    private static boolean allowsChat(Screen screen) { return screen instanceof ChatScreen && canChat(); }
+    static boolean bedScreen(Screen screen) {
+        return screen != null && screen.getClass() == InBedChatScreen.class && store() != null
+            && config().enabled && config().autoSleep;
+    }
+
+    private static boolean allowsChat(Screen screen) {
+        if (screen instanceof InBedChatScreen) return bedScreen(screen);
+        return !sleeping() && screen instanceof ChatScreen && canChat();
+    }
     public static boolean chatting() { return allowsChat(screen()); }
 
     public static void screenChanged(Screen next) {
+        observeSleep();
         retainedChat = allowsChat(next) ? next : null;
-        if (next == null) return;
+        if (next == null && !sleeping()) return;
         if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
@@ -115,6 +125,7 @@ public final class CinematicInput {
 
     public static boolean handle(InputConstants.Key key, int action, boolean screenshot) {
         if (store() == null) return false;
+        observeSleep();
         long token = token(key);
         if (action == InputConstants.RELEASE) return release(key, token);
         var options = Minecraft.getInstance().options;
@@ -124,6 +135,12 @@ public final class CinematicInput {
             if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
             INPUT.consume(token);
             clearBindings(key);
+            // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
+            if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
+                && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
+                if (action == InputConstants.PRESS) stop();
+                return true;
+            }
             return false;
         }
         if (INPUT.consumed(token)) return true;

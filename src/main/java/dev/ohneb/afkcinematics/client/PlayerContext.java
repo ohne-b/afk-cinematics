@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.FishingHook;
 //? if >=1.21.11 {
@@ -19,6 +21,7 @@ import net.minecraft.world.entity.vehicle.AbstractMinecart;
 /*import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 *///?}
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.phys.Vec3;
 
 /** Observations that survive a stop, but never a player, level or connection change. */
@@ -33,12 +36,35 @@ final class PlayerContext {
     private Vec3 motion = Vec3.ZERO;
     FishingHook lastCast;
     Pose vanillaPose;
+    private boolean sleeping;
+    int sleepWait;
 
     PlayerContext(Minecraft client) {
         player = client.player;
         world = client.level;
         connection = client.getConnection();
+        sleeping = player.isSleeping();
         rememberPose();
+    }
+
+    boolean sleepChanged() {
+        if (sleeping == player.isSleeping()) return false;
+        sleeping = player.isSleeping();
+        return true;
+    }
+
+    record Bed(BlockPos head, Direction facing) {
+        Vec center() {
+            return new Vec(head.getX() + .5 - facing.getStepX() * .5, head.getY() + .8,
+                head.getZ() + .5 - facing.getStepZ() * .5);
+        }
+    }
+
+    Bed bed() {
+        var head = player.getSleepingPos().orElse(null);
+        if (head == null || !world.getChunkSource().hasChunk(head.getX() >> 4, head.getZ() >> 4)) return null;
+        var state = world.getBlockState(head);
+        return state.getBlock() instanceof BedBlock ? new Bed(head, state.getValue(BedBlock.FACING)) : null;
     }
 
     boolean current(Minecraft client) {

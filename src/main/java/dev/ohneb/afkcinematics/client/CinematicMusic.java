@@ -40,7 +40,7 @@ public final class CinematicMusic {
         boolean playing = AfkCinematics.showing();
         boolean enabled = config.music && config.musicVolume > 0;
         if (recast != null && (playing || !enabled || !recast.valid(client, config))) recast = null;
-        boolean wanted = enabled && (playing || recast != null);
+        boolean wanted = enabled && (playing || AfkCinematics.sleeping() || recast != null);
         if (!wanted && owned == null) return;
         var access = access();
         if (owned != null) {
@@ -49,7 +49,7 @@ public final class CinematicMusic {
                 || owned.isStopped() || !client.getSoundManager().isActive(owned)) clear();
             else owned.fading = !wanted || owned.skip || !owned.matches(config);
         }
-        if (wanted && playing && owned == null && access.afkCinematics$current() == null
+        if (wanted && playing && !AfkCinematics.sleeping() && owned == null && access.afkCinematics$current() == null
             && client.options.getSoundSourceVolume(SoundSource.MUSIC) > 0
             && client.options.getSoundSourceVolume(SoundSource.MASTER) > 0) {
             SoundEvent sound = nextSound(config);
