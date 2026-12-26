@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0-alpha.2
+
 - Steadier tracking and pans on narrow screens, more consistent wide orbits, and better clearance near walls and water. (#69)
 - Keep shots moving through turns and short stalls, follow cast and mount changes immediately, and fall back when wildlife leaves the frame. (#70)
 - Preserve F5 changes during filming, restore the HUD on the exit frame and prevent wake clicks and chat keys from interfering with the next input. (#71)
