@@ -29,17 +29,12 @@ public final class ViewQuality {
     }
 
     public static Vec[] directions(Pose pose, double verticalFov, double aspect, boolean letterbox) {
-        double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());
-        Vec forward = pose.lookAhead(1).subtract(pose.position());
-        Vec right = new Vec(Math.cos(yaw), 0, Math.sin(yaw));
-        Vec up = new Vec(-Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch), Math.sin(pitch) * Math.cos(yaw));
-        double slope = Math.tan(Math.toRadians(verticalFov) / 2);
+        Projection projection = Projection.perspective(verticalFov, aspect, letterbox);
+        Projection.Axes axes = Projection.Axes.of(pose);
         Vec[] rays = new Vec[9];
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 3; column++) {
-                Vec ray = forward.add(right.scale((column - 1) * slope * aspect * 0.65))
-                    .add(up.scale((1 - row) * slope * 0.65 * (letterbox ? 0.82 : 1)));
-                rays[row * 3 + column] = ray.scale(1 / ray.length());
+                rays[row * 3 + column] = projection.ray(axes, (column - 1) * .65, (1 - row) * .65);
             }
         }
         return rays;

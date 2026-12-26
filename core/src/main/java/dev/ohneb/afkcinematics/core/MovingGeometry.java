@@ -22,7 +22,8 @@ public final class MovingGeometry implements Geometry {
     private RoadsideView roadside;
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
-    private double worldFov = 30, fov = 30, aspect = 16.0 / 9, crop = .82, bodyWidth = .8, bodyHeight = 1.3;
+    private double worldFov = 180, fov = 70, bodyWidth = .8, bodyHeight = 1.3;
+    private Projection projection = Projection.perspective(fov, 16.0 / 9, true);
 
     public MovingGeometry(Geometry world, Vec origin, long now) {
         this.world = world;
@@ -227,7 +228,8 @@ public final class MovingGeometry implements Geometry {
         // Shorten look-ahead only for a close recovery view. A jump or changing boom length
         // must not continually move the aim between the live player and the filtered rig.
         Vec aim = activity.travel() ? target.lerp(focus, Math.min(1, point.distance(target) / 3)) : target.lerp(focus, ratio);
-        if (!activity.travel() && !world.visible(point, aim)) aim = target;
+        if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
+        else if (!world.visible(point, aim)) aim = target;
         Pose result = Pose.lookingAt(point, aim);
         extension = ratio;
         previous = result;
@@ -356,14 +358,13 @@ public final class MovingGeometry implements Geometry {
 
     public void viewport(double conservativeFov, double aspect, boolean bars, double width, double height) {
         this.fov = Math.min(worldFov, conservativeFov);
-        this.aspect = Math.max(.1, aspect);
-        crop = bars ? .82 : 1;
+        projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
         bodyWidth = Math.max(.6, width);
         bodyHeight = Math.max(1, height);
     }
 
     private boolean fits(Pose pose, Vec body, double fill) {
-        return RoadsideView.fits(pose, body, bodyWidth, bodyHeight, fov, aspect, crop, fill);
+        return projection.fits(pose, body, bodyWidth, bodyHeight, fill);
     }
 
     /** Leave time to prepare a successor; a fresh rig has no motion history yet. */

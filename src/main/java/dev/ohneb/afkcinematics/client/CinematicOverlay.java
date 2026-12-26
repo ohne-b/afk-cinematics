@@ -26,7 +26,7 @@ public final class CinematicOverlay {
         /*graphics.nextStratum();
         *///?}
         int width = graphics.guiWidth(), height = graphics.guiHeight();
-        double barHeight = height * .09 * amount;
+        double barHeight = height * Letterbox.BAR_HEIGHT * amount;
         int bar = (int)barHeight;
         graphics.fill(0, 0, width, bar, 0xFF000000);
         graphics.fill(0, height - bar, width, height, 0xFF000000);
