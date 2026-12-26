@@ -72,6 +72,16 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
             });
             context.waitTicks(30);
             context.runOnClient(client -> {
+                var geometry = new WorldGeometry(client.level);
+                Vec eye = WorldGeometry.point(client.player.getEyePosition());
+                require(geometry.clear(eye, eye), "The cramped first-person fallback was rejected");
+                Vec body = WorldGeometry.point(client.player.position().add(0, .65, 0));
+                Vec left = body.add(new Vec(-2, 0, 0)), right = body.add(new Vec(2, 0, 0));
+                require(geometry.clear(left, left) && geometry.clear(right, right), "The crossing endpoints are obstructed");
+                require(!geometry.clear(left, right), "A scenery pass crossed the rendered player model");
+                Vec low = eye.add(new Vec(0, -.707, 0));
+                require(!geometry.clear(low, low.add(new Vec(.28, 0, .28))),
+                    "A low pass detached inside the player on leaving first person");
                 var config = AfkCinematics.config();
                 config.subject = CinematicConfig.Subject.SCENERY;
                 config.shots = java.util.EnumSet.of(Shot.Type.DRIFT);

@@ -21,6 +21,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class WorldGeometry implements Geometry {
+    /** Inside this radius vanilla can omit the selected player model. */
+    public static final double DETACH_DISTANCE = .8;
     private enum Medium { DRY, SUBMERGED, PLAYER }
     private static final Direction.Axis[] AXES = Direction.Axis.values();
     private final ClientLevel level;
@@ -121,6 +123,15 @@ public final class WorldGeometry implements Geometry {
         double distance = start.distanceTo(end);
         if (distance > 16 || !(margin >= 0 && margin <= 16)) return false;
         double padding = radius + margin;
+        // A scenery pass can sweep through the idle player even in empty terrain.
+        // Keep the eye-level fallback while the entire segment stays in first person.
+        var player = client.player;
+        if (medium != Medium.PLAYER && player != null && player.level() == level
+            && intersects(player.getBoundingBox().inflate(padding), start, end)) {
+            Vec3 eye = player.getEyePosition();
+            if (client.getCameraEntity() != player
+                || Math.max(eye.distanceTo(start), eye.distanceTo(end)) + margin >= DETACH_DISTANCE) return false;
+        }
         return level.getWorldBorder().isWithinBounds(new AABB(start, end).inflate(padding))
             && trace(start, end, distance, padding, medium == Medium.SUBMERGED);
     }
