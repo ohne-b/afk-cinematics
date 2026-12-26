@@ -185,9 +185,9 @@ public final class MovingGeometry implements Geometry {
         if (point == null) return null;
         if (!cut) {
             Vec step = advance(route, carried, point);
-            // A disconnected destination is safe only as a cut. closestClear already checked it.
-            if (step == null) cut = true;
-            else point = step;
+            cut = step == null;
+            if (!cut) point = step;
+            else if (route.inFront(carried, target)) point = recoverBehind(route, desired, point);
         }
         double reach = point.distance(target);
         extension = Math.min(1, reach / distance);
@@ -195,6 +195,17 @@ public final class MovingGeometry implements Geometry {
         if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
         return commit(Pose.lookingAt(point, aim), aim, take, cut);
+    }
+
+    private Vec recoverBehind(TravelRoute route, Vec desired, Vec fallback) {
+        // A stranded side view needs room for the rest of the turn. Otherwise
+        // each successive steering angle can force another cut a few frames later.
+        Vec arm = route.trailingArm(desired.subtract(origin));
+        Vec rear = origin.add(arm);
+        if (!route.usable(rear, .15) || !world.visible(rear, lowerBody())) return fallback;
+        avoidance = relative(arm);
+        clearSeconds = searchSeconds = 0;
+        return rear;
     }
 
     private Vec advance(TravelRoute route, Vec carried, Vec point) {
@@ -206,6 +217,8 @@ public final class MovingGeometry implements Geometry {
             if (route.usable(eased, 0) && route.connected(eased)) return eased;
         }
         adjustmentVelocity = Vec.ZERO;
+        // A straight shortcut around a sharp turn can run right past the subject.
+        if (course.turning() && route.inFront(carried, target)) return null;
         double distance = from.distance(point);
         Vec step = distance > limit ? from.lerp(point, limit / distance) : point;
         return route.usable(step, 0) && route.connected(step) ? step : null;
@@ -236,15 +249,20 @@ public final class MovingGeometry implements Geometry {
         return eased;
     }
 
+    private Vec lowerBody() {
+        if (!activity.walking()) return target;
+        Vec body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
+        return world.visible(target, body) ? body : target.add(new Vec(0, -.65, 0));
+    }
+
     private Vec steer(TravelRoute route, Vec desired, Vec carried) {
+        // Start steering a broadside view before heading lag carries it past the rider.
+        if (!course.turning() && route.inFront(desired, origin))
+            desired = origin.add(desired.subtract(origin).rotateY(course.bearing() - course.heading()));
         Vec ahead = previous == null || elapsed <= 0 ? Vec.ZERO : origin.subtract(previous.origin).scale(.65 / elapsed);
         ahead = new Vec(ahead.x(), 0, ahead.z());
         if (ahead.length() > 4) ahead = ahead.scale(4 / ahead.length());
-        Vec body = target;
-        if (activity.walking()) {
-            body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
-            if (!world.visible(target, body)) body = target.add(new Vec(0, -.65, 0));
-        }
+        Vec body = lowerBody();
         boolean preferred = route.usable(desired, .15) && world.visible(desired, body)
             && route.forecast(desired, ahead) && route.connected(desired);
         clearSeconds = preferred ? clearSeconds + elapsed : 0;

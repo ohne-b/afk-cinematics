@@ -6,13 +6,15 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
     private static final int[] RECOVERY_ANGLES = {0, 180, 90, -90};
     private static final double[] LIFTS = {0, .75, 1.5, 3, 4.5, 6};
 
+    boolean inFront(Vec point, Vec center) {
+        if (frontViews || !activity.travel()) return false;
+        double radians = Math.toRadians(bearing);
+        Vec offset = point.subtract(center);
+        return -Math.sin(radians) * offset.x() + Math.cos(radians) * offset.z() > .05;
+    }
+
     boolean usable(Vec point, double margin) {
-        if (!frontViews && activity.travel()) {
-            double radians = Math.toRadians(bearing);
-            Vec offset = point.subtract(target);
-            if (-Math.sin(radians) * offset.x() + Math.cos(radians) * offset.z() > .05) return false;
-        }
-        return Scene.inRange(point, target) && world.clear(point, point, margin)
+        return !inFront(point, target) && Scene.inRange(point, target) && world.clear(point, point, margin)
             && world.visible(point, target, activity.walking() ? 0 : margin);
     }
 
@@ -26,6 +28,10 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
             && world.visible(point.add(ahead), target.add(ahead), .15);
     }
 
+    Vec trailingArm(Vec offset) {
+        return new Vec(0, offset.y(), -Math.hypot(offset.x(), offset.z())).rotateY(bearing);
+    }
+
     Vec avoid(Vec desired, Vec carried, Vec ahead, Vec body) {
         // Retaining a roomy route prevents oscillations beside steps and trunks.
         Vec best = null;
@@ -35,9 +41,8 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
             if (Double.isFinite(bestScore)) best = carried;
         }
         Vec offset = desired.subtract(origin);
-        double radius = Math.hypot(offset.x(), offset.z());
         Vec[] arms = {offset, offset.rotateY(-20), offset.rotateY(20), offset.rotateY(-40), offset.rotateY(40),
-            new Vec(0, offset.y(), -radius).rotateY(bearing)};
+            trailingArm(offset)};
         int count = LIFTS.length + (activity.walking() ? 2 : 0);
         for (int i = 0; i < count; i++) {
             // Try two low, full-length alternatives under cover before shortening.

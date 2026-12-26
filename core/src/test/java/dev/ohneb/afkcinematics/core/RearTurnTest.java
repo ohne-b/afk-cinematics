@@ -1,0 +1,103 @@
+package dev.ohneb.afkcinematics.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.EnumSet;
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RearTurnTest {
+    private static final Geometry OPEN = new Geometry() {
+        public boolean clear(Vec from, Vec to, double margin) { return true; }
+        public boolean visible(Vec from, Vec to, double margin) { return true; }
+    };
+
+    @Test void rearOnlyTurnsMakeRoomForTheWholeCorner() {
+        for (int fps : new int[]{15, 30, 60, 144}) {
+            for (int fov : new int[]{30, 70}) {
+                for (int side : new int[]{-1, 1}) {
+                    checkTurn(fps, fov, Shot.Type.BROADSIDE, side * 30, 30, 0);
+                    checkTurn(fps, fov, Shot.Type.ESCORT, side * 90, 12, 1);
+                    checkTurn(fps, fov, Shot.Type.LOW_ESCORT, side * 90, 12, 1);
+                    checkTurn(fps, fov, Shot.Type.ESCORT, side * 180, 12, 2);
+                    checkTurn(fps, fov, Shot.Type.TRAIL, side * 180, 1, 1);
+                }
+            }
+        }
+    }
+
+    private void checkTurn(int fps, int fov, Shot.Type type, int angle, int ticks, int maxRecoveries) {
+        String context = type + " turning " + angle + " degrees at " + fps + " FPS and " + fov + " FOV";
+        var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);
+        rig.framing(Scene.Kind.RIDE, false);
+        rig.course(0);
+        var config = new CinematicConfig();
+        config.frontTravel = false;
+        config.shots = EnumSet.of(type);
+        config.letterbox = true;
+        config.useGameFov = false;
+        config.customFov = fov;
+        var entry = new Pose(new Vec(0, 0, -12), 0, 0);
+        var session = new CinematicSession(Vec.ZERO, entry, 0, config, rig, new Random(3), Scene.Kind.RIDE);
+        double aspect = fov == 30 ? .6 : 16.0 / 9;
+        var lens = Projection.perspective(fov, aspect, true);
+        session.viewport(fov, aspect, true, .9, 2.2);
+        Vec rider = Vec.ZERO;
+        int lastTick = -1;
+        for (int frame = 0; frame <= 3 * fps; frame++) {
+            int tick = frame * 20 / fps;
+            long now = Math.round(frame * 1e9 / fps);
+            double bearing = angle * Math.clamp((double)(tick - 20) / ticks, 0, 1);
+            rig.course(bearing);
+            rider = rider.add(new Vec(0, 0, 14.0 / fps).rotateY(bearing));
+            assertTrue(rig.follow(rider, now, false, true));
+            if (tick != lastTick) session.tick(now);
+            lastTick = tick;
+            if (session.showing() && rig.needsReframe(Scene.Kind.RIDE)) session.handoffSoon(now);
+            Pose local = session.frame(now);
+            rig.style(session.type());
+            Pose view = rig.apply(local, session.focus(), session.take(), false);
+            assertNotNull(view, context);
+            assertTrue(view.position().subtract(rider).rotateY(-bearing).z() <= .050001, context);
+            assertTrue(lens.fits(view, rider, .9, 2.2, 1), context);
+        }
+        // A reversal also gets a prepared successor. Count only emergency cuts.
+        if (Math.abs(angle) == 180) assertEquals(2, session.take(), context);
+        assertTrue(rig.cuts() - session.take() <= maxRecoveries, context + " made " + rig.cuts() + " cuts");
+    }
+
+    @Test void blockedRearDestinationKeepsTheClearSideAlternative() {
+        enum Obstacle { SOLID, SIGHTLINE, LOWER_BODY }
+        for (Obstacle obstacle : Obstacle.values()) {
+            var wall = new Geometry() {
+                public boolean clear(Vec a, Vec b, double margin) {
+                    return obstacle != Obstacle.SOLID || Math.max(a.x(), b.x()) + margin < 3;
+                }
+                public boolean visible(Vec a, Vec b, double margin) {
+                    return obstacle == Obstacle.SOLID || obstacle == Obstacle.LOWER_BODY && b.y() >= 0
+                        || Math.max(a.x(), b.x()) + margin < 3;
+                }
+            };
+            var rig = new MovingGeometry(wall, Vec.ZERO, 0);
+            rig.framing(Scene.Kind.RIDE, false);
+            rig.course(0);
+            var local = new Pose(new Vec(-10, 1.5, -2.5), 0, 0);
+            Pose previous = rig.apply(local, Vec.ZERO, 1, false);
+            rig.course(30);
+            for (int frame = 1; frame <= 60; frame++) {
+                int cuts = rig.cuts();
+                assertTrue(rig.follow(Vec.ZERO, frame * 16_666_667L, false, true));
+                Pose next = rig.apply(local, Vec.ZERO, 1, false);
+                assertNotNull(next);
+                assertTrue(next.position().rotateY(-30).z() <= .050001);
+                assertTrue(wall.visible(next.position(), Vec.ZERO));
+                assertTrue(wall.visible(next.position(), new Vec(0, -.65, 0)));
+                assertTrue(wall.clear(next.position(), next.position()));
+                if (cuts == rig.cuts()) assertTrue(wall.clear(previous.position(), next.position()));
+                previous = next;
+            }
+            assertEquals(2, rig.cuts());
+        }
+    }
+}
