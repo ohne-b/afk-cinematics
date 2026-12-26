@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.mixin;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.InteractionHand;
@@ -15,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ActivityUseMixin {
     @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$item(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir) {
-        if (AfkCinematics.ownsCamera() && !AfkCinematics.allowActivityUse(player, hand)) {
+        if (AfkCinematics.ownsCamera() && !CinematicInput.allowActivityUse(player, hand)) {
             // A cancelled main-hand use must not fall through to an unrelated offhand item.
-            AfkCinematics.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyUse).afkCinematics$key());
+            CinematicInput.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyUse).afkCinematics$key());
             cir.setReturnValue(InteractionResult.FAIL);
         }
     }

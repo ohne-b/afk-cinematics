@@ -38,6 +38,22 @@ public final class ExternalCameraGameTest implements FabricClientGameTest {
                     require(WorldGeometry.point(client.player.position()).equals(player.position())
                         && client.player.getYRot() == player.yaw() && client.player.getXRot() == player.pitch(),
                         "An external camera cinematic changed the player pose");
+                    var secondary = new net.minecraft.client.Camera();
+                    var audio = AfkCinematics.active().audio;
+                    var cut = AfkCinematics.cameraCut();
+                    boolean useGameFov = AfkCinematics.config().useGameFov;
+                    try {
+                        AfkCinematics.config().useGameFov = false;
+                        require(AfkCinematics.cameraFrame(secondary, 1) == null, "A secondary camera took over the shot");
+                        AfkCinematics.cameraApplied(secondary);
+                        require(AfkCinematics.active().audio == audio && AfkCinematics.cameraCut() == cut,
+                            "A secondary render pass changed the current frame");
+                        require(AfkCinematics.fieldOfView(secondary, 65) == 65, "A secondary pass inherited the world lens");
+                        require(AfkCinematics.fieldOfView(camera(client), 65) == AfkCinematics.config().customFov,
+                            "A secondary pass cleared the main lens");
+                    } finally {
+                        AfkCinematics.config().useGameFov = useGameFov;
+                    }
                     AfkCinematics.stop();
                 });
                 context.waitTicks(2);

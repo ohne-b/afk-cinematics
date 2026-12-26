@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.mixin;
 
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CameraAudio;
 import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,12 +21,12 @@ abstract class UnderwaterLoopMixin {
     /*@ModifyArg(method = "underwater", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/resources/sounds/UnderLiquidAmbientSoundInstance;<init>(Lnet/minecraft/sounds/SoundEvent;Lnet/minecraft/client/player/LocalPlayer;Ljava/util/function/Predicate;)V"), index = 2)
     private static Predicate<LocalPlayer> cameraWater(Predicate<LocalPlayer> original) {
-        return player -> AfkCinematics.audioUnderwater(player, original.test(player));
+        return player -> CameraAudio.underwater(player, original.test(player));
     }
     *///?} else {
     @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUnderWater()Z"))
     private boolean cameraWater(LocalPlayer player) {
-        return AfkCinematics.audioUnderwater(player, player.isUnderWater());
+        return CameraAudio.underwater(player, player.isUnderWater());
     }
     //?}
 }

@@ -142,6 +142,24 @@ public final class CameraGameTest implements FabricClientGameTest {
                 AfkCinematics.config().idleSeconds = 10;
             });
             manual(context);
+            for (var expected : new CameraType[]{CameraType.THIRD_PERSON_BACK, CameraType.THIRD_PERSON_FRONT}) {
+                key(context, InputConstants.KEY_F5, InputConstants.PRESS);
+                key(context, InputConstants.KEY_F5, InputConstants.RELEASE);
+                context.waitTicks(2);
+                context.runOnClient(client -> {
+                    require(AfkCinematics.showing(), "Manual perspective input stopped the cinematic");
+                    require(client.options.getCameraType() == expected, "F5 cycled from the cinematic perspective");
+                    RenderScope.render(() -> require(client.options.getCameraType() == CameraType.THIRD_PERSON_BACK,
+                        "The world render lost its cinematic perspective"));
+                    require(client.options.getCameraType() == expected, "Perspective escaped the render scope");
+                });
+            }
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
+                require(client.options.getCameraType() == CameraType.THIRD_PERSON_FRONT, "Exiting discarded the F5 selection");
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            });
+            manual(context);
             key(context, InputConstants.KEY_W, InputConstants.PRESS);
             context.runOnClient(client -> {
                 focused = false;
@@ -149,17 +167,17 @@ public final class CameraGameTest implements FabricClientGameTest {
                 ((KeyboardInvoker)client.keyboardHandler).press(AfkCinematics.window(), InputConstants.RELEASE,
                     new KeyEvent(InputConstants.KEY_W, 0, 0));
                 AfkCinematics.tick();
-                require(AfkCinematics.suppressed(keyboardKey(InputConstants.KEY_W)), "Inactive release lost input protection");
+                require(CinematicInput.suppressed(keyboardKey(InputConstants.KEY_W)), "Inactive release lost input protection");
                 focused = true;
                 var toggle = ((dev.ohneb.afkcinematics.mixin.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
-                AfkCinematics.input(toggle, InputConstants.PRESS, false);
-                AfkCinematics.input(toggle, InputConstants.RELEASE, false);
+                CinematicInput.handle(toggle, InputConstants.PRESS, false);
+                CinematicInput.handle(toggle, InputConstants.RELEASE, false);
                 require(!AfkCinematics.ownsCamera() && !AfkCinematics.manualControl(), "Toggle did not end manual mode");
             });
             context.waitFor(client -> AfkCinematics.showing(), 400);
             context.runOnClient(client -> {
                 require(!AfkCinematics.manualControl(), "Idle restart retained manual controls");
-                require(AfkCinematics.suppressed(keyboardKey(InputConstants.KEY_W)) && !client.options.keyUp.isDown(),
+                require(CinematicInput.suppressed(keyboardKey(InputConstants.KEY_W)) && !client.options.keyUp.isDown(),
                     "Resuming AFK released the quarantined movement key");
                 AfkCinematics.stop();
                 AfkCinematics.config().automatic = false;
@@ -178,7 +196,7 @@ public final class CameraGameTest implements FabricClientGameTest {
             context.waitTicks(10);
             context.runOnClient(client -> {
                 require(AfkCinematics.showing(), "Background option did not preserve the cinematic");
-                AfkCinematics.mouseMoved(100, 100);
+                CinematicInput.mouseMoved(100, 100);
                 require(AfkCinematics.showing(), "Unfocused mouse movement stopped the background camera");
                 focused = true;
             });

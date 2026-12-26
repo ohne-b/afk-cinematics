@@ -145,12 +145,8 @@ public final class TravelGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> require(AfkCinematics.showing(), "A remote driver's turn was treated as passenger input"));
             }
             context.runOnClient(client -> {
-                try {
-                    var field = AfkCinematics.class.getDeclaredField("course");
-                    field.setAccessible(true);
-                    require(Math.abs(Math.IEEEremainder(field.getDouble(null) - 180, 360)) < 20,
-                        "Passenger plans kept their old course after the driver reversed");
-                } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+                require(Math.abs(Math.IEEEremainder(AfkCinematics.active().course - 180, 360)) < 20,
+                    "Passenger plans kept their old course after the driver reversed");
                 client.player.setYRot(client.player.getYRot() + 15);
             });
             context.waitFor(client -> !AfkCinematics.ownsCamera(), 5);
@@ -225,7 +221,7 @@ public final class TravelGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> !AfkCinematics.ownsCamera(), 5);
             manual(context);
-            context.runOnClient(client -> AfkCinematics.mouseMoved(2, 1));
+            context.runOnClient(client -> CinematicInput.mouseMoved(2, 1));
             context.runOnClient(client -> require(AfkCinematics.showing(), "Looking around ended a manual minecart view"));
             screenshot(context, "minecart-trail");
             context.runOnClient(client -> {
@@ -436,9 +432,7 @@ public final class TravelGameTest implements FabricClientGameTest {
                     require(Math.abs(Math.IEEEremainder(camera(client).yRot() - plantedYaw, 360)) > 1, type + " did not pan");
                     require(client.player.position().distanceTo(passer) > 1, type + " blocked real movement");
                     try {
-                        var rigField = AfkCinematics.class.getDeclaredField("movingGeometry");
-                        rigField.setAccessible(true);
-                        Object rig = rigField.get(null);
+                        var rig = AfkCinematics.active().rig;
                         var fovField = rig.getClass().getDeclaredField("fov");
                         fovField.setAccessible(true);
                         require(Math.abs(fovField.getDouble(rig) - 70) < .001,

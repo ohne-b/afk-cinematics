@@ -53,7 +53,7 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
                     cameraStop = null;
                 });
                 start(context);
-                context.waitFor(client -> settled(), 200);
+                context.waitFor(client -> AfkCinematics.showing(), 200);
                 context.waitTicks(2);
                 Pose first = pose(context);
                 for (int tick = 0; tick < 40; tick++) {
@@ -91,7 +91,7 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
                 });
                 context.waitTicks(1);
             }
-            context.waitFor(client -> settled(), 200);
+            context.waitFor(client -> AfkCinematics.showing(), 200);
             context.takeScreenshot(TestScreenshotOptions.of("wide-downward-entry").withDestinationDir(artifacts));
             context.runOnClient(client -> {
                 AfkCinematics.stop();
@@ -129,14 +129,5 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
             var camera = camera(client);
             return new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
         });
-    }
-
-    private static boolean settled() {
-        try {
-            var field = AfkCinematics.class.getDeclaredField("session");
-            field.setAccessible(true);
-            var session = (dev.ohneb.afkcinematics.core.CinematicSession)field.get(null);
-            return session != null && session.settled();
-        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
     }
 }

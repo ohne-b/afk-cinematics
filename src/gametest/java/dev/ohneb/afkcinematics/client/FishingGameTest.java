@@ -68,7 +68,7 @@ public final class FishingGameTest implements FabricClientGameTest {
                 require(!AfkCinematics.manualControl() && !AfkCinematics.config().automatic,
                     "Fishing start depended on manual mode or the AFK timer");
                 require(AfkCinematics.frameLimit() == 0, "Fishing view overrode normal FPS");
-                AfkCinematics.mouseMoved(2, 1);
+                CinematicInput.mouseMoved(2, 1);
                 require(AfkCinematics.showing(), "Looking around ended fishing");
                 AfkCinematics.config().shots.add(Shot.Type.FLOAT);
             });
@@ -150,14 +150,14 @@ public final class FishingGameTest implements FabricClientGameTest {
                 require(!client.options.keyUse.isDown() && !client.options.keyUse.consumeClick(),
                     "An inactive rod release left use pressed or queued");
                 var token = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT);
-                require(AfkCinematics.suppressed(token), "An inactive release lost rod suppression");
+                require(CinematicInput.suppressed(token), "An inactive release lost rod suppression");
                 focused = true;
                 net.minecraft.client.KeyMapping.set(token, true);
                 net.minecraft.client.KeyMapping.click(token);
                 require(!client.options.keyUse.isDown() && !client.options.keyUse.consumeClick(),
                     "Restoring focus revived the held rod press");
                 mouse.press(AfkCinematics.window(), button, InputConstants.RELEASE);
-                require(!AfkCinematics.suppressed(token), "The active rod release retained suppression");
+                require(!CinematicInput.suppressed(token), "The active rod release retained suppression");
             });
             context.waitTicks(5);
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,

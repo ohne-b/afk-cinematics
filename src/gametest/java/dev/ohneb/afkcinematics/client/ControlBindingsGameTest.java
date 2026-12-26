@@ -103,7 +103,7 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
                     });
                     key(context, InputConstants.KEY_U, InputConstants.RELEASE);
                     context.runOnClient(client -> {
-                        require(!AfkCinematics.suppressed(keyboardKey(InputConstants.KEY_U)), "Rebinding stranded the old held input");
+                        require(!CinematicInput.suppressed(keyboardKey(InputConstants.KEY_U)), "Rebinding stranded the old held input");
                         quietUse(client, "Use remained down after release");
                     });
                     key(context, InputConstants.KEY_U, InputConstants.PRESS);
@@ -152,15 +152,15 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
                 mouse(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS);
                 context.runOnClient(client -> quietUse(client, "Changed effective button escaped custom-control ownership"));
                 mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
-                context.runOnClient(client -> require(AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                context.runOnClient(client -> require(CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                     "Custom-control release forgot the other physical owner"));
                 mouse(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE);
                 //?} else {
                 /*mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
                 *///?}
                 context.runOnClient(client -> {
-                    require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT))
-                        && !AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
+                    require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT))
+                        && !CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT)),
                         "Custom-control release retained mouse ownership");
                     quietUse(client, "Custom mouse control left Use down");
                 });
@@ -205,8 +205,8 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 require(chatText().isEmpty(), "The chat opener was typed into its own field");
                 quietUse(client, "Opening chat queued its shared Use binding");
-                AfkCinematics.mouseMoved(10, 10);
-                AfkCinematics.mouseScrolled();
+                CinematicInput.mouseMoved(10, 10);
+                CinematicInput.mouseScrolled();
             });
             key(context, InputConstants.KEY_U, InputConstants.RELEASE);
             key(context, InputConstants.KEY_K, InputConstants.PRESS);
@@ -229,6 +229,24 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
                 heldKey = -1;
             });
             key(context, InputConstants.KEY_W, InputConstants.RELEASE);
+            openingCharacter(context, InputConstants.KEY_U, 'u');
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            key(context, InputConstants.KEY_U, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
+                heldKey = InputConstants.KEY_W;
+            });
+            key(context, InputConstants.KEY_W, InputConstants.PRESS);
+            key(context, InputConstants.KEY_ESCAPE, InputConstants.PRESS);
+            key(context, InputConstants.KEY_ESCAPE, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                KeyMapping.setAll();
+                require(AfkCinematics.screen() == null && !client.options.keyUp.isDown(),
+                    "A key typed after the view ended leaked from chat into gameplay");
+                heldKey = -1;
+            });
+            key(context, InputConstants.KEY_W, InputConstants.RELEASE);
+            start(context);
             openingCharacter(context, InputConstants.KEY_SLASH, '/');
             context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
             context.runOnClient(client -> {
@@ -246,23 +264,23 @@ public final class ControlBindingsGameTest implements FabricClientGameTest {
             });
             context.runOnClient(client -> {
                 AfkCinematics.requestStart();
-                AfkCinematics.mouseMoved(2, 1);
+                CinematicInput.mouseMoved(2, 1);
             });
             context.waitFor(client -> AfkCinematics.showing(), 240);
             context.runOnClient(client -> {
                 client.player.setYRot(client.player.getYRot() + 10);
-                AfkCinematics.mouseMoved(2, 1);
+                CinematicInput.mouseMoved(2, 1);
             });
             context.waitTicks(3);
             context.runOnClient(client -> {
                 require(AfkCinematics.showing(), "Manual look permission did not survive tick-based rotation checks");
-                AfkCinematics.mouseMoved(2, 1);
+                CinematicInput.mouseMoved(2, 1);
                 require(AfkCinematics.showing(), "Manual look ended the camera");
                 AfkCinematics.stop();
             });
             start(context);
             context.runOnClient(client -> {
-                AfkCinematics.input(keyboardKey(InputConstants.KEY_U), InputConstants.PRESS, false);
+                CinematicInput.handle(keyboardKey(InputConstants.KEY_U), InputConstants.PRESS, false);
                 AfkCinematics.stop();
             });
             context.waitTicks(2);

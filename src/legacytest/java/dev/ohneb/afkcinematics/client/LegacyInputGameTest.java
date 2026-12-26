@@ -45,9 +45,16 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
             button(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
             button(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS);
             button(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                var mouse = (LegacyMouseInvoker)client.mouseHandler;
+                mouse.press(AfkCinematics.window(), InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.PRESS, 0);
+                require(!client.options.keyPickItem.isDown() && !client.options.keyPickItem.consumeClick(),
+                    "A blocked LEFT release ended the accepted RIGHT touch");
+                mouse.press(AfkCinematics.window(), InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.RELEASE, 0);
+            });
             button(context, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE);
             context.runOnClient(client -> {
-                require(!AfkCinematics.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT)),
+                require(!CinematicInput.suppressed(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT)),
                     "Touchscreen filtering lost the overlapping LEFT release");
                 require(!client.options.keyAttack.isDown() && !client.options.keyAttack.consumeClick(), "Touchscreen release left Attack active");
                 require(!client.options.keyUse.isDown(), "Touchscreen release left Use active");
@@ -73,11 +80,7 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
         context.waitTicks(3);
         context.runOnClient(client -> {
             AfkCinematics.stop();
-            try {
-                var start = AfkCinematics.class.getDeclaredMethod("start", boolean.class);
-                start.setAccessible(true);
-                start.invoke(null, false);
-            } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+            AfkCinematics.start(false);
         });
         context.waitFor(client -> AfkCinematics.showing(), 240);
         context.runOnClient(client -> require(!AfkCinematics.manualControl(), "Legacy wake fixture started manual mode"));

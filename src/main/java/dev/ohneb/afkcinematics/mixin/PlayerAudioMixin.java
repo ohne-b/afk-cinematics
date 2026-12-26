@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.mixin;
 
-import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CameraAudio;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -25,16 +25,16 @@ abstract class PlayerAudioMixin {
     @ModifyVariable(method = "updateIsUnderwater", at = @At("STORE"), index = 1)
     private boolean previousAudioWater(boolean normal) {
         afkCinematics$audioTransition = afkCinematics$trackingAudio
-            || AfkCinematics.cameraAudioActive((LocalPlayer)(Object)this);
+            || CameraAudio.active((LocalPlayer)(Object)this);
         return afkCinematics$trackingAudio ? afkCinematics$previousWater : normal;
     }
 
     @ModifyVariable(method = "updateIsUnderwater", at = @At("STORE"), index = 2)
     private boolean currentAudioWater(boolean normal) {
         var player = (LocalPlayer)(Object)this;
-        boolean current = AfkCinematics.audioUnderwater(player, normal);
+        boolean current = CameraAudio.underwater(player, normal);
         afkCinematics$previousWater = current;
-        afkCinematics$trackingAudio = AfkCinematics.cameraAudioActive(player);
+        afkCinematics$trackingAudio = CameraAudio.active(player);
         return current;
     }
 
