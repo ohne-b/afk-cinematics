@@ -91,6 +91,41 @@ class RearTurnTest {
         }
     }
 
+    @Test void recoveryCutsUseTheRoomBehindTheRiderBeforeCroppingTheView() {
+        // A closing wall takes out the current side. An angled wall also blocks directly behind.
+        for (double slope : new double[]{0, .35, 1}) {
+            var wall = new Geometry() {
+                boolean closed;
+                private double distance(Vec point) {
+                    return (point.x() + point.z() * slope + 1.5) / Math.hypot(1, slope);
+                }
+                public boolean clear(Vec a, Vec b, double margin) { return visible(a, b, margin + .25); }
+                public boolean visible(Vec a, Vec b, double margin) {
+                    return !closed || Math.min(distance(a), distance(b)) > margin;
+                }
+            };
+            var rig = new MovingGeometry(wall, Vec.ZERO, 0);
+            rig.framing(Scene.Kind.FLIGHT, false);
+            rig.course(0);
+            rig.viewport(30, .6, true, .6, 1.3);
+            var lens = Projection.perspective(30, .6, true);
+            var local = new Pose(new Vec(-12, 3, -4), 0, 0);
+            Pose initial = rig.apply(local, Vec.ZERO, 1, false);
+            wall.closed = true;
+            assertFalse(wall.clear(initial.position(), initial.position()));
+            for (int frame = 1; frame <= 30; frame++) {
+                assertTrue(rig.follow(Vec.ZERO, Math.round(frame * 1e9 / 15), false, false));
+                Pose next = rig.apply(local, Vec.ZERO, 1, false);
+                assertNotNull(next);
+                assertTrue(wall.clear(next.position(), next.position()));
+                assertTrue(wall.visible(next.position(), Vec.ZERO));
+                assertTrue(next.position().z() <= 0);
+                assertTrue(lens.fits(next, Vec.ZERO, .6, 1.3, 1), "Cropped recovery at slope " + slope);
+            }
+            assertEquals(2, rig.cuts());
+        }
+    }
+
     @Test void blockedRearDestinationKeepsTheClearSideAlternative() {
         enum Obstacle { SOLID, SIGHTLINE, LOWER_BODY }
         for (Obstacle obstacle : Obstacle.values()) {

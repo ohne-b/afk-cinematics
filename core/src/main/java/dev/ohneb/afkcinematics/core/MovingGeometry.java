@@ -2,6 +2,8 @@ package dev.ohneb.afkcinematics.core;
 
 /** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
+    private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60};
+
     private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
 
     private final Geometry world;
@@ -187,7 +189,7 @@ public final class MovingGeometry implements Geometry {
             Vec step = advance(route, carried, point);
             cut = step == null;
             if (!cut) point = step;
-            else if (route.inFront(carried, target)) point = recoverBehind(route, desired, point);
+            else if (activity.travel()) point = recoverBehind(route, carried, desired, point);
         }
         double reach = point.distance(target);
         extension = Math.min(1, reach / distance);
@@ -197,15 +199,23 @@ public final class MovingGeometry implements Geometry {
         return commit(Pose.lookingAt(point, aim), aim, take, cut);
     }
 
-    private Vec recoverBehind(TravelRoute route, Vec desired, Vec fallback) {
-        // A stranded side view needs room for the rest of the turn. Otherwise
-        // each successive steering angle can force another cut a few frames later.
+    private Vec recoverBehind(TravelRoute route, Vec carried, Vec desired, Vec fallback) {
+        // A stranded side view needs room for the rest of the turn. If even a
+        // centered fallback crops the rider, also try either side of the rear view.
+        boolean cropped = !fits(Pose.lookingAt(fallback, target), target, 1);
+        if (!cropped && !route.inFront(carried, target)) return fallback;
         Vec arm = route.trailingArm(desired.subtract(origin));
-        Vec rear = origin.add(arm);
-        if (!route.usable(rear, .15) || !world.visible(rear, lowerBody())) return fallback;
-        avoidance = relative(arm);
-        clearSeconds = searchSeconds = 0;
-        return rear;
+        Vec body = lowerBody();
+        for (int angle : REAR_ANGLES) {
+            if (angle != 0 && !cropped) break;
+            Vec rear = origin.add(arm.rotateY(angle));
+            if (!route.usable(rear, .15) || !world.visible(rear, body)
+                || !fits(Pose.lookingAt(rear, target), target, 1)) continue;
+            avoidance = relative(rear.subtract(origin));
+            clearSeconds = searchSeconds = 0;
+            return rear;
+        }
+        return fallback;
     }
 
     private Vec advance(TravelRoute route, Vec carried, Vec point) {
