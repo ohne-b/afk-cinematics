@@ -210,7 +210,7 @@ public final class AfkCinematics {
     public static void stop() {
         if (manualControl()) context.dismissCast();
         if (active != null && active.finishedCast() && context.current(Minecraft.getInstance()))
-            CinematicMusic.finishCast();
+            CinematicMusic.finishCast(context);
         active = null;
         manualWait = 0;
         CinematicInput.stopped();
