@@ -65,6 +65,30 @@ class CameraTest {
         assertTrue(session.ended());
     }
 
+    @Test void playerPanChecksThePlayerAtHandoffDuringMotionAndWhileHeld() {
+        var config = playerConfig();
+        config.shots = EnumSet.of(Shot.Type.PAN);
+        config.pace = CinematicConfig.Pace.QUICK;
+        var world = new Geometry() {
+            boolean blocked;
+            public boolean clear(Vec a, Vec b, double margin) { return true; }
+            public boolean visible(Vec a, Vec b, double margin) { return !blocked || !SUBJECT.equals(b); }
+        };
+        for (int stage = 0; stage <= 2; stage++) {
+            world.blocked = false;
+            var session = new CinematicSession(SUBJECT, ENTRY, 0, config, world, new Random(2));
+            session.tick(0);
+            if (stage > 0) {
+                assertNotNull(session.frame(0));
+                assertNotEquals(SUBJECT, session.focus());
+            }
+            if (stage == 2) session.beginCapture(1);
+            world.blocked = true;
+            assertNull(session.frame(50_000_000L));
+            assertTrue(session.ended());
+        }
+    }
+
     @Test void lookingDownDoesNotRejectAWideEntryAboveFlatGround() {
         Geometry ground = new Geometry() {
             public boolean clear(Vec from, Vec to, double margin) { return Math.min(from.y(), to.y()) - margin > 0.25; }

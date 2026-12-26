@@ -209,7 +209,9 @@ public final class ShotSearch {
         Shot candidate = new Shot(type, start, limitDistance(control), limitDistance(end), focusStart, focusEnd,
             CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(duration);
         if (type != Shot.Type.STILL && type != Shot.Type.PAN && candidate.start().distance(candidate.end()) < 0.01) return null;
-        return geometry.valid(candidate, candidate.start()) ? candidate : null;
+        boolean valid = scene.scenery() ? geometry.valid(candidate, candidate.start())
+            : geometry.valid(candidate, candidate.start(), subject);
+        return valid ? candidate : null;
     }
 
     private static Vec rotate(Vec vector, double angle) {

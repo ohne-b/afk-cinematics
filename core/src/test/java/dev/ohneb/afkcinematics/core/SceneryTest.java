@@ -187,7 +187,7 @@ class SceneryTest {
         Geometry sceneryOnly = new Geometry() {
             public boolean clear(Vec a, Vec b, double margin) { return true; }
             public boolean visible(Vec a, Vec b, double margin) { return true; }
-            public boolean valid(Shot shot, Vec entry) { return shot.focusStart().equals(SURFACE.focus()); }
+            public boolean valid(Shot shot, Vec entry, Vec... subjects) { return shot.focusStart().equals(SURFACE.focus()); }
             public Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return probe == 0 ? SURFACE : null; }
         };
         assertTrue(find(new ShotPlanner(PLAYER, ENTRY, 0, config, new ShotHistory(), random), sceneryOnly).scene().scenery());

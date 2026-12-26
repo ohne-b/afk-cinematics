@@ -128,10 +128,10 @@ class ShotControlTest {
         return new Geometry() {
             public boolean clear(Vec a, Vec b, double margin) { return true; }
             public boolean visible(Vec a, Vec b, double margin) { return true; }
-            public boolean valid(Shot shot, Vec entry) {
+            public boolean valid(Shot shot, Vec entry, Vec... subjects) {
                 if (rejected[0] > 0) { rejected[0]--; return false; }
                 if (!accepted.contains(shot)) accepted.add(shot);
-                return Geometry.super.valid(shot, entry);
+                return Geometry.super.valid(shot, entry, subjects);
             }
         };
     }

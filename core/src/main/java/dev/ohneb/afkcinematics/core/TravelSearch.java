@@ -98,7 +98,7 @@ final class TravelSearch {
         Shot shot = new Shot(type, start, start, start, focus, focus, duration);
         Scene scene = new Scene(subject, start, kind, 0);
         Geometry environment = geometry.forScene(scene);
-        return environment.valid(shot, start) && environment.visible(start, subject)
+        return environment.valid(shot, start, subject)
             ? new ShotPlanner.Plan(shot, scene) : null;
     }
 }

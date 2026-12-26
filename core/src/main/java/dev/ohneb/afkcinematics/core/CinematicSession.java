@@ -100,7 +100,7 @@ public final class CinematicSession {
                 Shot destination = aimed(plan.shot(), plan.scene());
                 Pose next = destination.sample(0);
                 // A cut has no connecting path. Revalidate its own volume, path and sightline here.
-                if (!geometry.forScene(plan.scene()).valid(destination, next.position())
+                if (!validDestination(destination, plan.scene())
                     || !valid(next, destination.focus(0), next.position(), plan.scene())) {
                     if (adaptiveTravel() && shot != null) keepTravel(now);
                     else return end();
@@ -131,12 +131,22 @@ public final class CinematicSession {
         return current;
     }
 
+    private boolean validDestination(Shot destination, Scene view) {
+        Geometry environment = geometry.forScene(view);
+        Vec start = destination.start();
+        if (view.scenery()) return environment.valid(destination, start);
+        if (view.kind() == Scene.Kind.FISHING)
+            return fishingTarget != null && environment.valid(destination, start, subject, fishingTarget);
+        return environment.valid(destination, start, subject);
+    }
+
     private boolean valid(Pose pose, Vec focus, Vec previous, Scene view) {
         // MovingGeometry validates the final transformed view, including held captures.
         if (adaptiveTravel()) return Scene.inRange(pose.position(), subject);
         Geometry environment = geometry.forScene(view);
         return Scene.inRange(pose.position(), subject) && environment.clear(previous, pose.position())
-            && environment.visible(pose.position(), focus);
+            && environment.visible(pose.position(), focus)
+            && (view.scenery() || focus.equals(subject) || environment.visible(pose.position(), subject));
     }
 
     private boolean adaptiveTravel() {
