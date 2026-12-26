@@ -240,21 +240,7 @@ public final class AfkCinematics {
         if (session != null) {
             if (!eligible || !travelling() && movedFrom(anchor, true)) stop();
             else {
-                if (manualSession && session.settled() && !session.capturing()) {
-                    Scene.Kind next = activityKind();
-                    FishingHook hook = next == Scene.Kind.FISHING ? FishingActivity.hook(player, world) : null;
-                    if (next != activity || hook != fishingHook || player.getVehicle() != vehicle) {
-                        activity = next;
-                        fishingHook = hook;
-                        if (hook != null) lastFishingStart = hook;
-                        vehicle = player.getVehicle();
-                        if (activity == Scene.Kind.FISHING) movingGeometry.holdCourse();
-                        Vec subject = WorldGeometry.point(player.position().add(0, player.getBbHeight() * .65, 0));
-                        Vec bobber = hook == null ? null : movingGeometry.relative(FishingActivity.target(hook, 1, subject));
-                        session.activity(activity, bobber);
-                    }
-                }
-                if (activity.travel()) movingGeometry.course(travelBearing());
+                updateActivity();
                 session.tick(now);
                 if (session.ended()) {
                     if (manualFeedback) message("no_view");
@@ -276,6 +262,26 @@ public final class AfkCinematics {
             IDLE.reset(now);
         } else if (IDLE.ready(now, config().idleSeconds, eligible && config().automatic)) start(false);
         CinematicMusic.tick();
+    }
+
+    private static void updateActivity() {
+        if (session.capturing()) return;
+        if (manualSession) {
+            Scene.Kind next = activityKind();
+            FishingHook hook = next == Scene.Kind.FISHING ? FishingActivity.hook(player, world) : null;
+            if (next != activity || hook != fishingHook || player.getVehicle() != vehicle) {
+                activity = next;
+                fishingHook = hook;
+                if (hook != null) lastFishingStart = hook;
+                vehicle = player.getVehicle();
+                if (hook != null) movingGeometry.holdCourse();
+                movingGeometry.framing(activity, config().frontTravel);
+                Vec subject = WorldGeometry.point(player.position().add(0, player.getBbHeight() * .65, 0));
+                Vec bobber = hook == null ? null : movingGeometry.relative(FishingActivity.target(hook, 1, subject));
+                session.activity(activity, bobber);
+            }
+        }
+        if (activity.travel()) movingGeometry.course(travelBearing());
     }
 
     private static boolean eligible() {
@@ -435,6 +441,8 @@ public final class AfkCinematics {
             return null;
         }
         if (!eligible() || !travelling() && movedFrom(anchor, true)) { stop(); return null; }
+        // A hook or mount can disappear after planning and before this frame commits the shot.
+        updateActivity();
         long now = System.nanoTime();
         var client = Minecraft.getInstance();
         var window = client.getWindow();

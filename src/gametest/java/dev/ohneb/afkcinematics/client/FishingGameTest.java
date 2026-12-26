@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
+import dev.ohneb.afkcinematics.core.CinematicSession;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.Shot;
@@ -163,16 +163,31 @@ public final class FishingGameTest implements FabricClientGameTest {
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,
                 "Focus loss dispatched the queued rod press"));
             manual(context);
+            var manualOwner = (CinematicSession)context.computeOnClient(client -> cameraOwner());
+            context.waitFor(client -> manualOwner.fishingView(), 100);
+            context.runOnClient(client -> {
+                // Simulate a removal packet after tick planning but before render extraction.
+                FishingHook hook = client.player.fishing;
+                try {
+                    client.player.fishing = null;
+                    AfkCinematics.cameraFrame(camera(client), 1);
+                    require(cameraOwner() == manualOwner && !manualOwner.fishingView(),
+                        "A rendered frame retained a missing cast or discarded its manual owner");
+                } finally {
+                    client.player.fishing = hook;
+                }
+            });
+            context.waitFor(client -> cameraOwner() == manualOwner && manualOwner.fishingView(), 100);
             context.waitTicks(20);
             click(context);
             context.waitFor(client -> client.player.fishing == null && AfkCinematics.ownsCamera(), 40);
-            context.waitFor(client -> cameraOwner() instanceof dev.ohneb.afkcinematics.core.CinematicSession owner
+            context.waitFor(client -> cameraOwner() instanceof CinematicSession owner
                 && owner.settled() && !owner.fishingView(), 100);
             var holdManual = context.computeOnClient(client -> AfkCinematics.holdForScreenshot());
             click(context);
             context.waitFor(client -> FishingActivity.hook(client.player, client.level) != null, 100);
             context.runOnClient(client -> {
-                require(cameraOwner() instanceof dev.ohneb.afkcinematics.core.CinematicSession owner
+                require(cameraOwner() instanceof CinematicSession owner
                     && owner.capturing() && !owner.fishingView(), "The manual camera adapted before cancellation");
                 AfkCinematics.stop();
                 holdManual.run();
