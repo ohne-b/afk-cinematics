@@ -2,7 +2,6 @@ package dev.ohneb.afkcinematics.client;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.Difficulty;
 
@@ -88,19 +87,5 @@ public final class LensGameTest implements FabricClientGameTest {
                 current.setFloat(renderer, after);
             }
         } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
-    }
-
-    private static double fieldOfView(Minecraft client, boolean world) {
-        try {
-            //? if >=26.1 {
-            /*var method = Camera.class.getDeclaredMethod(world ? "calculateFov" : "calculateHudFov", float.class);
-            method.setAccessible(true);
-            return ((Number)method.invoke(camera(client), 1F)).doubleValue();
-            *///?} else {
-            var method = client.gameRenderer.getClass().getDeclaredMethod("getFov", Camera.class, float.class, boolean.class);
-            method.setAccessible(true);
-            return ((Number)method.invoke(client.gameRenderer, camera(client), 1F, world)).doubleValue();
-            //?}
-        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
     }
 }

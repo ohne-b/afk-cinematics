@@ -130,4 +130,18 @@ public final class TestSupport {
     }
 
     public static void require(boolean valid, String message) { if (!valid) throw new AssertionError(message); }
+
+    static double fieldOfView(Minecraft client, boolean world) {
+        try {
+            //? if >=26.1 {
+            /*var method = Camera.class.getDeclaredMethod(world ? "calculateFov" : "calculateHudFov", float.class);
+            method.setAccessible(true);
+            return ((Number)method.invoke(camera(client), 1F)).doubleValue();
+            *///?} else {
+            var method = client.gameRenderer.getClass().getDeclaredMethod("getFov", Camera.class, float.class, boolean.class);
+            method.setAccessible(true);
+            return ((Number)method.invoke(client.gameRenderer, camera(client), 1F, world)).doubleValue();
+            //?}
+        } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
+    }
 }

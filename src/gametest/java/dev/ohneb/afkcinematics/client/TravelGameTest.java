@@ -1,9 +1,9 @@
 package dev.ohneb.afkcinematics.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.CinematicSession;
-
-import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.core.Letterbox;
 import dev.ohneb.afkcinematics.core.Shot;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -27,9 +27,11 @@ import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.RailBlock;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.Vec3;
+
 import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicReference;
+
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -409,6 +411,15 @@ public final class TravelGameTest implements FabricClientGameTest {
                 AfkCinematics.config().frontTravel = false;
                 AfkCinematics.config().letterbox = true;
                 AfkCinematics.config().useGameFov = false;
+                AfkCinematics.config().customFov = 30;
+                AfkCinematics.config().shots = EnumSet.of(Shot.Type.LOW_ESCORT);
+            });
+            manual(context);
+            context.waitTicks(2);
+            checkNarrowTracking(context);
+            screenshot(context, "narrow-escort");
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
                 AfkCinematics.config().customFov = 70;
             });
             for (Shot.Type type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {
@@ -431,13 +442,8 @@ public final class TravelGameTest implements FabricClientGameTest {
                     require(camera(client).position().distanceTo(planted) < .001, type + " followed instead of staying planted");
                     require(Math.abs(Math.IEEEremainder(camera(client).yRot() - plantedYaw, 360)) > 1, type + " did not pan");
                     require(client.player.position().distanceTo(passer) > 1, type + " blocked real movement");
-                    try {
-                        var rig = AfkCinematics.active().rig;
-                        var fovField = rig.getClass().getDeclaredField("fov");
-                        fovField.setAccessible(true);
-                        require(Math.abs(fovField.getDouble(rig) - 70) < .001,
-                            "Planted framing retained its initial FOV instead of the applied world lens");
-                    } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+                    require(Math.abs(fieldOfView(client, true) - 70) < .001,
+                        "The planted shot did not use the selected world lens");
                 });
                 key(context, InputConstants.KEY_W, InputConstants.RELEASE);
                 screenshot(context, type == Shot.Type.PASS_BY ? "roadside-pass" : "overlook-pass");
@@ -452,6 +458,33 @@ public final class TravelGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void checkNarrowTracking(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            require(AfkCinematics.showing() && AfkCinematics.active().session.type() == Shot.Type.LOW_ESCORT,
+                "Narrow lens lost the selected tracking shot");
+            var camera = camera(client);
+            var box = client.player.getBoundingBox();
+            Vec3 forward = Vec3.directionFromRotation(camera.xRot(), camera.yRot());
+            Vec3 side = Vec3.directionFromRotation(0, camera.yRot() - 90);
+            Vec3 up = forward.cross(side);
+            double aspect = (double)client.getWindow().getWidth() / client.getWindow().getHeight();
+            double fov = fieldOfView(client, true);
+            require(Math.abs(fov - 30) < .001, "The narrow tracking shot did not use the selected lens");
+            double slope = Math.tan(Math.toRadians(fov * .5));
+            for (double x : new double[]{box.minX, box.maxX}) {
+                for (double y : new double[]{box.minY, box.maxY}) {
+                    for (double z : new double[]{box.minZ, box.maxZ}) {
+                        Vec3 corner = new Vec3(x, y, z).subtract(camera.position());
+                        double radius = slope * forward.dot(corner);
+                        require(Math.abs(side.dot(corner)) < radius * aspect
+                            && Math.abs(up.dot(corner)) < radius * (1 - 2 * Letterbox.BAR_HEIGHT),
+                            "The 30-degree letterboxed world camera cropped the player");
+                    }
+                }
+            }
+        });
     }
 
     private static void rocket(ClientGameTestContext context) {

@@ -5,31 +5,40 @@ final class FollowMotion {
     private record Axis(double position, double velocity) { }
     private Vec position, velocity = Vec.ZERO, previous;
     private double groundY, airborne, previousHeight, verticalSpring = 7;
+    private boolean landed;
 
     FollowMotion(Vec start) { reset(start); }
 
     void reset(Vec start) {
-        position = previous = start;
-        velocity = Vec.ZERO;
-        groundY = start.y();
-        previousHeight = start.y();
-        airborne = 0;
-        verticalSpring = 7;
+        position = start;
+        hold(start, true);
     }
 
-    void hold(Vec next) {
-        previous = next;
+    void hold(Vec next, boolean trackHeight) {
+        if (trackHeight) groundY = next.y();
+        previous = new Vec(next.x(), groundY, next.z());
         velocity = Vec.ZERO;
-        groundY = next.y();
         previousHeight = next.y();
         airborne = 0;
         verticalSpring = 7;
+        landed = false;
+    }
+
+    // A landing can last only one tick and fall entirely between two rendered frames.
+    void groundedAt(double height) {
+        landed = airborne > 0;
+        groundY = height;
+        airborne = 0;
     }
 
     Vec follow(Vec next, double seconds, boolean walking, boolean grounded) {
         if (seconds <= 0) return position;
-        if (!walking || grounded) { groundY = next.y(); airborne = 0; }
-        else {
+        if (!walking || grounded) {
+            // During the touchdown tick the rendered position can still be above the ground.
+            if (!walking || !landed) groundY = next.y();
+            airborne = 0;
+        } else {
+            landed = false;
             airborne += seconds;
             // Let a short hop move within the frame; follow sustained falls and new landings.
             if (airborne > .65 || next.y() < groundY - .7) groundY = next.y();

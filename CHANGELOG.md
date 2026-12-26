@@ -7,6 +7,7 @@
 - Preserve F5 changes during filming, restore the HUD on the exit frame and prevent wake clicks and chat keys from interfering with the next input. (#71)
 - Edit settings with vanilla controls, keep changes through resizing and key bindings, and retry or cancel a failed save. (#72)
 - Start closer to the player, shuffle each round of shots and check scenery throughout the move. Keep passes clear of the player model. (#73)
+- Keep the camera steady through jumps and after screenshots. Frame the whole rider on narrow screens and avoid repeated cuts on sharp turns. (#74)
 
 ## 0.1.0-alpha.1
 
