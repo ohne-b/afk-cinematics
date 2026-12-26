@@ -436,6 +436,13 @@ public final class AfkCinematics {
         }
         if (!eligible() || !travelling() && movedFrom(anchor, true)) { stop(); return null; }
         long now = System.nanoTime();
+        var client = Minecraft.getInstance();
+        var window = client.getWindow();
+        var mount = player.getVehicle();
+        double width = Math.max(player.getBbWidth(), mount == null ? 0 : mount.getBbWidth()) * .6;
+        double height = Math.max(player.getBbHeight() * .7, mount == null ? 0 : mount.getBbHeight() + .5);
+        session.viewport(config().fieldOfView(WorldLens.narrowest(client)),
+            (double)window.getWidth() / Math.max(1, window.getHeight()), config().letterbox, width, height);
         Vec bobber = null;
         if (movingGeometry != null) {
             float partial = world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
@@ -443,13 +450,6 @@ public final class AfkCinematics {
                 player.yOld + (player.getY() - player.yOld) * partial + player.getBbHeight() * 0.65,
                 player.zOld + (player.getZ() - player.zOld) * partial);
             movingGeometry.framing(activity, config().frontTravel);
-            var client = Minecraft.getInstance();
-            var window = client.getWindow();
-            var vehicle = player.getVehicle();
-            double width = Math.max(player.getBbWidth(), vehicle == null ? 0 : vehicle.getBbWidth()) * .6;
-            double height = Math.max(player.getBbHeight() * .7, vehicle == null ? 0 : vehicle.getBbHeight() + .5);
-            movingGeometry.viewport(config().fieldOfView(client.options.fov().get()) * (config().useGameFov ? .85 : 1),
-                (double)window.getWidth() / Math.max(1, window.getHeight()), config().letterbox, width, height);
             boolean grounded = player.isPassenger() ? player.getVehicle().onGround() : player.onGround();
             if (!movingGeometry.follow(subject, now, session.capturing(), grounded)) { stop(); return null; }
             if (!session.capturing() && session.settled() && movingGeometry.needsReframe(activity)) session.handoffSoon(now);

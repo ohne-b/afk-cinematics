@@ -95,7 +95,7 @@ public final class WorldGeometry implements Geometry {
         var client = Minecraft.getInstance();
         var window = client.getWindow();
         double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
-        double radius = AfkCinematics.config().cameraRadius(aspect, client.options.fov().get());
+        double radius = AfkCinematics.config().cameraRadius(aspect, WorldLens.widest(client));
         if (radius > 1) return false; // Avoid unbounded volume scans in an extremely flat window.
         Vec3 start = vector(from), end = vector(to);
         double distance = start.distanceTo(end);

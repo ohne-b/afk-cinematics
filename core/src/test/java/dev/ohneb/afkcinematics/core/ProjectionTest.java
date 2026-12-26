@@ -42,4 +42,35 @@ class ProjectionTest {
         assertEquals(Vec.ZERO, lens.frame(new Vec(1, .1, 0), Vec.ZERO, lead, .8, 1.3));
         assertFalse(lens.fits(new Pose(Vec.ZERO, 0, 0), new Vec(0, 0, -5), .7, 1, 1));
     }
+
+    @Test void pitchedTrailKeepsIntermediateLeadAsThePlayerJumps() {
+        var lens = Projection.perspective(30, 16.0 / 9, true);
+        Vec camera = new Vec(2.2231309316, 2.275, -6.1080020351);
+        Vec aim = new Vec(0, .2, 1.25);
+        Pose previous = null;
+        for (int step = 0; step <= 125; step++) {
+            Vec body = new Vec(0, step / 100.0, .5);
+            Pose view = Pose.lookingAt(camera, lens.frame(camera, body, aim, .6, 1.26));
+            if (previous != null) {
+                assertEquals(previous.yaw(), view.yaw(), .2, "Yaw snapped at " + step);
+                assertEquals(previous.pitch(), view.pitch(), .2, "Pitch snapped at " + step);
+            }
+            if (step == 52) assertTrue(lens.fits(view, body, .6, 1.26, .93));
+            previous = view;
+        }
+    }
+
+    @Test void narrowPlayerPansPreserveTheirMidpointAndKeepTheBodyWithinTheLens() {
+        Vec eye = new Vec(0, .55, -7);
+        Vec end = new Vec(1.2, 0, 0);
+        Shot pan = new Shot(Shot.Type.PAN, eye, eye, eye, end.scale(-1), end, 46);
+        var lens = Projection.perspective(30, .5, true);
+        assertFalse(lens.fits(pan.sample(0), Vec.ZERO, .36, 1.26, 1));
+        Shot framed = lens.pan(pan, Vec.ZERO, .36, 1.26);
+        assertTrue(framed.focusStart().distance(framed.focusEnd()) > .1);
+        assertEquals(Vec.ZERO, framed.focus(23));
+        for (int second = 0; second <= 46; second++) {
+            assertTrue(lens.fits(framed.sample(second), Vec.ZERO, .36, 1.26, 1));
+        }
+    }
 }

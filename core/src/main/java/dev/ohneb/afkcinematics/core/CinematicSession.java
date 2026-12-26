@@ -16,6 +16,8 @@ public final class CinematicSession {
     private Scene scene;
     private final ShotHistory history = new ShotHistory();
     private final ShotFade fade = new ShotFade();
+    private Projection projection;
+    private double bodyWidth, bodyHeight;
     private Pose current;
     private Vec currentFocus;
     private long shotStarted, handoff, clockOffset, retryAt, frameTime;
@@ -161,7 +163,19 @@ public final class CinematicSession {
         retryAt = now + 2_000_000_000L;
     }
 
+    public void viewport(double fov, double aspect, boolean bars, double width, double height) {
+        if (geometry instanceof MovingGeometry moving) {
+            moving.viewport(fov, aspect, bars, width, height);
+        } else {
+            projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
+            bodyWidth = Math.max(.3, width);
+            bodyHeight = Math.max(1, height);
+        }
+    }
+
     private Shot aimed(Shot candidate, Scene view) {
+        if (projection != null && view.kind() == Scene.Kind.PLAYER && candidate.type() == Shot.Type.PAN)
+            return projection.pan(candidate, subject, bodyWidth, bodyHeight);
         if (view == null || view.kind() != Scene.Kind.FISHING) return candidate;
         Vec target = view == scene ? activeFishingTarget : fishingTarget;
         if (target == null) return candidate;

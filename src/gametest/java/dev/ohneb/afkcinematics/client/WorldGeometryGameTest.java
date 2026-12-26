@@ -45,7 +45,7 @@ public final class WorldGeometryGameTest implements FabricClientGameTest {
                         "Sightline grazing an expanded shape boundary was accepted");
                     var window = client.getWindow();
                     double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
-                    checkCorner(geometry, center, AfkCinematics.config().cameraRadius(aspect, client.options.fov().get()));
+                    checkCorner(geometry, center, AfkCinematics.config().cameraRadius(aspect, WorldLens.widest(client)));
                     checkDiagonals(geometry, center, false);
                     Shot shot = checkCrane(geometry, origin);
                     client.level.setBlock(origin, Blocks.AIR.defaultBlockState(), 3);
