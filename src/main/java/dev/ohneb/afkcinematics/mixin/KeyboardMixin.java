@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
-import dev.ohneb.afkcinematics.client.HudVisibility;
+import dev.ohneb.afkcinematics.client.RenderScope;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 //? if >=1.21.9 {
@@ -22,11 +22,11 @@ public abstract class KeyboardMixin {
     @WrapMethod(method = "keyPress")
     //? if >=1.21.9 {
     private void afkCinematics$realF1(long window, int action, KeyEvent event, Operation<Void> original) {
-        HudVisibility.input(() -> original.call(window, action, event));
+        RenderScope.input(() -> original.call(window, action, event));
     }
     //?} else {
     /*private void afkCinematics$realF1(long window, int key, int scan, int action, int modifiers, Operation<Void> original) {
-        HudVisibility.input(() -> original.call(window, key, scan, action, modifiers));
+        RenderScope.input(() -> original.call(window, key, scan, action, modifiers));
     }
     *///?}
     //?}

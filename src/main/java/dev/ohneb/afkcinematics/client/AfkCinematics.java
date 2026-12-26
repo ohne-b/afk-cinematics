@@ -212,6 +212,7 @@ public final class AfkCinematics {
         if (active != null && active.finishedCast() && context.current(Minecraft.getInstance()))
             CinematicMusic.finishCast(context);
         active = null;
+        RenderScope.cameraChanged();
         manualWait = 0;
         CinematicInput.stopped();
         recordInput();
@@ -256,7 +257,10 @@ public final class AfkCinematics {
         int cuts = active.cuts();
         Pose pose = active.frame(camera, now);
         if (pose == null && (active.session.ended() || active.session.showing())) stopInvalidView();
-        else if (pose != null && active.cuts() != cuts) cameraCut++;
+        else if (pose != null && active.cuts() != cuts) {
+            cameraCut++;
+            RenderScope.cameraChanged();
+        }
         return pose;
     }
 

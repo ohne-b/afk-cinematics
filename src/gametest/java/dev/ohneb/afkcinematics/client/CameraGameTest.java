@@ -142,6 +142,24 @@ public final class CameraGameTest implements FabricClientGameTest {
                 AfkCinematics.config().idleSeconds = 10;
             });
             manual(context);
+            for (var expected : new CameraType[]{CameraType.THIRD_PERSON_BACK, CameraType.THIRD_PERSON_FRONT}) {
+                key(context, InputConstants.KEY_F5, InputConstants.PRESS);
+                key(context, InputConstants.KEY_F5, InputConstants.RELEASE);
+                context.waitTicks(2);
+                context.runOnClient(client -> {
+                    require(AfkCinematics.showing(), "Manual perspective input stopped the cinematic");
+                    require(client.options.getCameraType() == expected, "F5 cycled from the cinematic perspective");
+                    RenderScope.render(() -> require(client.options.getCameraType() == CameraType.THIRD_PERSON_BACK,
+                        "The world render lost its cinematic perspective"));
+                    require(client.options.getCameraType() == expected, "Perspective escaped the render scope");
+                });
+            }
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
+                require(client.options.getCameraType() == CameraType.THIRD_PERSON_FRONT, "Exiting discarded the F5 selection");
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            });
+            manual(context);
             key(context, InputConstants.KEY_W, InputConstants.PRESS);
             context.runOnClient(client -> {
                 focused = false;

@@ -1,9 +1,12 @@
 package dev.ohneb.afkcinematics.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.CinematicMusic;
+import dev.ohneb.afkcinematics.client.RenderScope;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,6 +18,11 @@ import java.util.concurrent.CompletableFuture;
 
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
+    @WrapMethod(method = "handleKeybinds")
+    private void afkCinematics$realOptions(Operation<Void> original) {
+        RenderScope.input(() -> original.call());
+    }
+
     //? if <26.2 {
     @ModifyExpressionValue(method = "renderNames",
         at = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;hideGui:Z", opcode = 180))
