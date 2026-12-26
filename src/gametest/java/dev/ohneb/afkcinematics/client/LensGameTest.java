@@ -21,6 +21,8 @@ public final class LensGameTest implements FabricClientGameTest {
             context.waitFor(client -> client.player.onGround());
             context.waitTicks(20);
             context.runOnClient(client -> {
+                client.options.fov().set(110);
+                checkChangingLens(client);
                 client.options.fov().set(100);
                 require(AfkCinematics.config().useGameFov, "Fresh settings did not use the game FOV");
             });
@@ -57,6 +59,35 @@ public final class LensGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void checkChangingLens(Minecraft client) {
+        // Simulate each end of a sprint or flight FOV change without touching player movement.
+        //? if >=26.1 {
+        /*Object renderer = camera(client);
+        *///?} else {
+        Object renderer = client.gameRenderer;
+        //?}
+        try {
+            var old = renderer.getClass().getDeclaredField("oldFovModifier");
+            var current = renderer.getClass().getDeclaredField("fovModifier");
+            old.setAccessible(true);
+            current.setAccessible(true);
+            float before = old.getFloat(renderer), after = current.getFloat(renderer);
+            try {
+                for (boolean widening : new boolean[]{true, false}) {
+                    old.setFloat(renderer, widening ? 1 : 1.15F);
+                    current.setFloat(renderer, widening ? 1.15F : 1);
+                    double upper = WorldLens.widest(client);
+                    require(Math.abs(upper - 126.5) < .001, "Missed the wider end of FOV interpolation");
+                    require(AfkCinematics.config().cameraRadius(32.0 / 9, upper) > .36,
+                        "Sprint lens escaped the cleared near plane");
+                }
+            } finally {
+                old.setFloat(renderer, before);
+                current.setFloat(renderer, after);
+            }
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
     private static double fieldOfView(Minecraft client, boolean world) {

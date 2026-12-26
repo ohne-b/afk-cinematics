@@ -89,6 +89,31 @@ class GeometryTest {
         assertTrue(obstacle(obstruction.add(new Vec(0, 0, 0.1)), true).valid(arc, arc.start()));
     }
 
+    @Test void shortMovesUseOneBoundAndRefineItOnlyWhenNecessary() {
+        var world = new Geometry() {
+            int sweeps;
+            public boolean clear(Vec from, Vec to, double margin) { sweeps++; return true; }
+            public boolean visible(Vec from, Vec to, double margin) { return margin <= .05; }
+        };
+        Vec eye = new Vec(0, 0, -4), focus = new Vec(0, 0, 0);
+        for (double distance : new double[]{.08, .16}) {
+            Vec end = eye.add(new Vec(distance, 0, 0));
+            Shot shot = new Shot(Shot.Type.DRIFT, eye, eye.lerp(end, .5), end, focus, focus, 10);
+            world.sweeps = 0;
+            assertTrue(world.valid(shot, eye));
+            assertEquals(distance < .1 ? 1 : 3, world.sweeps);
+        }
+    }
+
+    @Test void anOffsetAimCannotHideAnObstructionAcrossTheActualSubject() {
+        Vec body = new Vec(0, 0, 0), aim = new Vec(0, 3, 0);
+        Shot drive = new Shot(Shot.Type.DRIFT, new Vec(-1, 0, -4), new Vec(0, 0, -4),
+            new Vec(1, 0, -4), aim, aim, 10);
+        Geometry wall = obstacle(new Vec(.013, 0, -2), false);
+        assertTrue(wall.valid(drive, drive.start()));
+        assertFalse(wall.valid(drive, drive.start(), body));
+    }
+
     private static Geometry obstacle(Vec obstruction, boolean camera) {
         return new Geometry() {
             public boolean clear(Vec from, Vec to, double margin) {

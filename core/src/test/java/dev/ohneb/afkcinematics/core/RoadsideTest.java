@@ -112,9 +112,9 @@ class RoadsideTest {
 
     @Test void framingIncludesTheBodyBarsAndNarrowAspectAndRejectsFastFlybys() {
         Pose camera = Pose.lookingAt(new Vec(0, 0, -10), ZERO);
-        assertTrue(RoadsideView.fits(camera, ZERO, .7, 1.3, 70, 16.0 / 9, .82, .8));
-        assertFalse(RoadsideView.fits(camera, new Vec(3, 0, 0), .7, 1.3, 30, .6, .82, .8));
-        assertFalse(RoadsideView.fits(camera, new Vec(0, 2, 0), .7, 1.3, 30, 16.0 / 9, .82, .8));
+        assertTrue(Projection.perspective(70, 16.0 / 9, true).fits(camera, ZERO, .7, 1.3, .8));
+        assertFalse(Projection.perspective(30, .6, true).fits(camera, new Vec(3, 0, 0), .7, 1.3, .8));
+        assertFalse(Projection.perspective(30, 16.0 / 9, true).fits(camera, new Vec(0, 2, 0), .7, 1.3, .8));
         var moving = new MovingGeometry(OPEN, ZERO, 0);
         moving.course(0);
         moving.framing(Scene.Kind.FLIGHT, true);

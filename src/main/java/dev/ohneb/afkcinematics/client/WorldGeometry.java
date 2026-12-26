@@ -9,15 +9,16 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class WorldGeometry implements Geometry {
     private enum Medium { DRY, SUBMERGED, PLAYER }
+    private static final Direction.Axis[] AXES = Direction.Axis.values();
     private final ClientLevel level;
     private final Medium medium;
     private final WorldGeometry[] views;
@@ -91,67 +92,91 @@ public final class WorldGeometry implements Geometry {
 
     @Override
     public boolean clear(Vec from, Vec to, double margin) {
-        var window = Minecraft.getInstance().getWindow();
-        double radius = AfkCinematics.config().cameraRadius((double)window.getWidth() / Math.max(1, window.getHeight()));
+        var client = Minecraft.getInstance();
+        var window = client.getWindow();
+        double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
+        double radius = AfkCinematics.config().cameraRadius(aspect, WorldLens.widest(client));
         if (radius > 1) return false; // Avoid unbounded volume scans in an extremely flat window.
-        int steps = Math.max(1, (int) Math.ceil(from.distance(to) / 0.25));
-        if (steps > 64) return false;
-        Vec previous = from;
-        for (int i = 1; i <= steps; i++) {
-            Vec next = from.lerp(to, (double) i / steps);
-            AABB box = new AABB(vector(previous), vector(next)).inflate(radius + margin);
-            if (!level.getWorldBorder().isWithinBounds(box)) return false;
-            var volume = Shapes.create(box);
-            // Moving pistons and other shapes can extend beyond their owning block.
-            for (BlockPos block : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ).offset(-1, -1, -1),
-                    BlockPos.containing(box.maxX, box.maxY, box.maxZ).offset(1, 1, 1))) {
-                if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
-                var state = level.getBlockState(block);
-                var shape = state.getVisualShape(level, block, CollisionContext.empty());
-                if (!shape.isEmpty() && Shapes.joinIsNotEmpty(volume, shape.move(block.getX(), block.getY(), block.getZ()), BooleanOp.AND)) return false;
-                var fluid = state.getFluidState();
-                if (medium == Medium.SUBMERGED && block.getX() < box.maxX && block.getX() + 1 > box.minX
-                    && block.getY() < box.maxY && block.getY() + 1 > box.minY
-                    && block.getZ() < box.maxZ && block.getZ() + 1 > box.minZ
-                    && (!fluid.is(FluidTags.WATER)
-                        || block.getY() + fluid.getHeight(level, block) < Math.min(box.maxY, block.getY() + 1))) return false;
-                if (!fluid.isEmpty() && !(medium != Medium.DRY && fluid.is(FluidTags.WATER)) && Shapes.joinIsNotEmpty(volume,
-                    fluid.getShape(level, block).move(block.getX(), block.getY(), block.getZ()), BooleanOp.AND)) return false;
-            }
-            previous = next;
-        }
-        return true;
+        Vec3 start = vector(from), end = vector(to);
+        double distance = start.distanceTo(end);
+        if (distance > 16 || !(margin >= 0 && margin <= 16)) return false;
+        double padding = radius + margin;
+        return level.getWorldBorder().isWithinBounds(new AABB(start, end).inflate(padding))
+            && trace(start, end, distance, padding, medium == Medium.SUBMERGED);
     }
 
     @Override
     public boolean visible(Vec camera, Vec subject, double margin) {
-        if (camera.distance(subject) + 2 * margin > 32) return false;
         Vec3 start = vector(camera), end = vector(subject);
-        int steps = Math.max(1, (int)Math.ceil(camera.distance(subject)));
-        var visited = new java.util.HashSet<Long>();
+        double distance = start.distanceTo(end);
+        return margin >= 0 && distance + 2 * margin <= 32 && trace(start, end, distance, margin, false);
+    }
+
+    // Intersect the entire segment with expanded shapes. Short sections only bound the block search.
+    private boolean trace(Vec3 start, Vec3 end, double distance, double padding, boolean submerged) {
+        int steps = Math.max(1, (int)Math.ceil(distance));
+        var block = new BlockPos.MutableBlockPos();
+        Bounds visited = null;
         Vec3 previous = start;
-        // Follow a padded corridor instead of scanning the whole box around a long diagonal.
         for (int step = 1; step <= steps; step++) {
-            Vec3 next = start.lerp(end, (double)step / steps);
-            AABB ray = new AABB(previous, next).inflate(margin);
-            // The owning-block halo still includes shapes extending from adjacent blocks.
-            for (BlockPos block : BlockPos.betweenClosed(BlockPos.containing(ray.minX, ray.minY, ray.minZ).offset(-1, -1, -1),
-                    BlockPos.containing(ray.maxX, ray.maxY, ray.maxZ).offset(1, 1, 1))) {
-                if (!visited.add(block.asLong())) continue;
-                if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
-                var state = level.getBlockState(block);
-                if (intersects(state.getVisualShape(level, block, CollisionContext.empty()), block, start, end, margin)) return false;
-                var fluid = state.getFluidState();
-                if (!fluid.isEmpty() && !(medium != Medium.DRY && fluid.is(FluidTags.WATER))
-                    && intersects(fluid.getShape(level, block), block, start, end, margin)) return false;
+            Vec3 next = step == steps ? end : start.lerp(end, (double)step / steps);
+            Bounds bounds = new Bounds(new AABB(previous, next).inflate(padding));
+            if (!bounds.loaded(level)) return false;
+            for (int x = bounds.minX; x <= bounds.maxX; x++) {
+                for (int z = bounds.minZ; z <= bounds.maxZ; z++) {
+                    for (int y = bounds.minY; y <= bounds.maxY; y++) {
+                        // Bounds advance monotonically on each axis, so cells cannot re-enter.
+                        if (visited != null && visited.contains(x, y, z)) continue;
+                        if (blocked(block.set(x, y, z), start, end, padding, submerged)) return false;
+                    }
+                }
             }
+            visited = bounds;
             previous = next;
         }
         return true;
     }
 
+    private boolean blocked(BlockPos block, Vec3 start, Vec3 end, double padding, boolean submerged) {
+        var state = level.getBlockState(block);
+        if (state.isAir() && !submerged) return false;
+        if (intersects(state.getVisualShape(level, block, CollisionContext.empty()), block, start, end, padding)) return true;
+        var fluid = state.getFluidState();
+        if (submerged) {
+            // The part above the water surface is forbidden, including a whole cell of air or lava.
+            double height = fluid.is(FluidTags.WATER) ? fluid.getHeight(level, block) : 0;
+            return height < 1 && intersects(new AABB(block).setMinY(block.getY() + height).inflate(padding), start, end);
+        }
+        return !fluid.isEmpty() && (medium == Medium.DRY || !fluid.is(FluidTags.WATER))
+            && intersects(fluid.getShape(level, block), block, start, end, padding);
+    }
+
+    // Include owners of shapes such as moving pistons that extend into neighboring cells.
+    private record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        Bounds(AABB box) {
+            // On a grid plane both adjacent cells can touch the closed sweep.
+            this(Mth.floor(Math.nextDown(box.minX)) - 1, Mth.floor(Math.nextDown(box.minY)) - 1,
+                Mth.floor(Math.nextDown(box.minZ)) - 1,
+                Mth.floor(box.maxX) + 1, Mth.floor(box.maxY) + 1, Mth.floor(box.maxZ) + 1);
+        }
+
+        boolean loaded(ClientLevel level) {
+            for (int x = minX >> 4; x <= (maxX >> 4); x++) {
+                for (int z = minZ >> 4; z <= (maxZ >> 4); z++) {
+                    if (!level.getChunkSource().hasChunk(x, z)) return false;
+                }
+            }
+            return true;
+        }
+
+        boolean contains(int x, int y, int z) {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+        }
+    }
+
     private static boolean intersects(VoxelShape shape, BlockPos block, Vec3 start, Vec3 end, double margin) {
-        if (margin == 0) return shape.clip(start, end, block) != null;
+        if (shape.isEmpty()) return false;
+        if (shape == Shapes.block()) return intersects(new AABB(block).inflate(margin), start, end);
         for (AABB part : shape.toAabbs()) {
             AABB expanded = part.move(block.getX(), block.getY(), block.getZ()).inflate(margin);
             if (intersects(expanded, start, end)) return true;
@@ -161,7 +186,7 @@ public final class WorldGeometry implements Geometry {
 
     private static boolean intersects(AABB box, Vec3 start, Vec3 end) {
         double enter = 0, leave = 1;
-        for (Direction.Axis axis : Direction.Axis.values()) {
+        for (Direction.Axis axis : AXES) {
             double origin = start.get(axis), direction = end.get(axis) - origin;
             if (direction == 0) {
                 if (origin < box.min(axis) || origin > box.max(axis)) return false;

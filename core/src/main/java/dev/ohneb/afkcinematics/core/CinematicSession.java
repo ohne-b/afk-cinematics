@@ -16,6 +16,8 @@ public final class CinematicSession {
     private Scene scene;
     private final ShotHistory history = new ShotHistory();
     private final ShotFade fade = new ShotFade();
+    private Projection projection;
+    private double bodyWidth, bodyHeight;
     private Pose current;
     private Vec currentFocus;
     private long shotStarted, handoff, clockOffset, retryAt, frameTime;
@@ -100,7 +102,7 @@ public final class CinematicSession {
                 Shot destination = aimed(plan.shot(), plan.scene());
                 Pose next = destination.sample(0);
                 // A cut has no connecting path. Revalidate its own volume, path and sightline here.
-                if (!geometry.forScene(plan.scene()).valid(destination, next.position())
+                if (!validDestination(destination, plan.scene())
                     || !valid(next, destination.focus(0), next.position(), plan.scene())) {
                     if (adaptiveTravel() && shot != null) keepTravel(now);
                     else return end();
@@ -131,12 +133,22 @@ public final class CinematicSession {
         return current;
     }
 
+    private boolean validDestination(Shot destination, Scene view) {
+        Geometry environment = geometry.forScene(view);
+        Vec start = destination.start();
+        if (view.scenery()) return environment.valid(destination, start);
+        if (view.kind() == Scene.Kind.FISHING)
+            return fishingTarget != null && environment.valid(destination, start, subject, fishingTarget);
+        return environment.valid(destination, start, subject);
+    }
+
     private boolean valid(Pose pose, Vec focus, Vec previous, Scene view) {
         // MovingGeometry validates the final transformed view, including held captures.
         if (adaptiveTravel()) return Scene.inRange(pose.position(), subject);
         Geometry environment = geometry.forScene(view);
         return Scene.inRange(pose.position(), subject) && environment.clear(previous, pose.position())
-            && environment.visible(pose.position(), focus);
+            && environment.visible(pose.position(), focus)
+            && (view.scenery() || focus.equals(subject) || environment.visible(pose.position(), subject));
     }
 
     private boolean adaptiveTravel() {
@@ -151,7 +163,19 @@ public final class CinematicSession {
         retryAt = now + 2_000_000_000L;
     }
 
+    public void viewport(double fov, double aspect, boolean bars, double width, double height) {
+        if (geometry instanceof MovingGeometry moving) {
+            moving.viewport(fov, aspect, bars, width, height);
+        } else {
+            projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
+            bodyWidth = Math.max(.3, width);
+            bodyHeight = Math.max(1, height);
+        }
+    }
+
     private Shot aimed(Shot candidate, Scene view) {
+        if (projection != null && view.kind() == Scene.Kind.PLAYER && candidate.type() == Shot.Type.PAN)
+            return projection.pan(candidate, subject, bodyWidth, bodyHeight);
         if (view == null || view.kind() != Scene.Kind.FISHING) return candidate;
         Vec target = view == scene ? activeFishingTarget : fishingTarget;
         if (target == null) return candidate;
