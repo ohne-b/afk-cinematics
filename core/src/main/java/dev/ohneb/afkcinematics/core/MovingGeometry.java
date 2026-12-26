@@ -1,24 +1,24 @@
 package dev.ohneb.afkcinematics.core;
 
-/** Plans in subject coordinates, then validates the actual world-space camera movement. */
+/** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
+    private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
+
     private final Geometry world;
     private final FollowMotion motion;
+    private final CameraCourse course = new CameraCourse();
     private Scene.Kind activity = Scene.Kind.FLIGHT;
     private boolean frontViews = true;
     private Vec origin, target;
-    private Pose previous;
-    private Vec previousFocus;
-    private int cuts;
-    private int previousTake;
+    private Vec velocity = Vec.ZERO;
     private long updated;
-    private double heading, desiredHeading, turnVelocity, turnScale = 1, scaleVelocity;
-    private boolean followsCourse, reframeRequested, tightTurn;
-    private double elapsed, extension = 1, clearSeconds, searchSeconds;
-    private Vec previousTarget, previousOrigin;
-    private Vec adjustmentVelocity = new Vec(0, 0, 0);
+    private double elapsed;
+    private Applied previous;
+    private int cuts;
+
+    private Vec adjustmentVelocity = Vec.ZERO;
     private Vec avoidance;
-    private Vec velocity = new Vec(0, 0, 0);
+    private double extension = 1, clearSeconds, searchSeconds;
     private RoadsideView roadside;
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
@@ -34,330 +34,214 @@ public final class MovingGeometry implements Geometry {
 
     public void framing(Scene.Kind activity, boolean frontViews) {
         if (this.activity != activity) {
-            adjustmentVelocity = new Vec(0, 0, 0);
-            avoidance = null;
-            roadside = null;
+            resetRoute();
             roadsideFinished = true;
         }
         this.activity = activity;
         this.frontViews = frontViews;
     }
 
+    private void resetRoute() {
+        adjustmentVelocity = Vec.ZERO;
+        avoidance = null;
+        clearSeconds = searchSeconds = 0;
+        extension = 1;
+        roadside = null;
+        roadsideFinished = roadsideLeaving = false;
+    }
+
     public boolean follow(Vec next, long now, boolean capture, boolean grounded) {
         if (now < updated || next.distance(target) > 16 || next.distance(origin) > 24) return false;
-        elapsed = capture ? 0 : Math.min(0.25, (now - updated) / 1e9);
+        elapsed = capture ? 0 : Math.min(.25, (now - updated) / 1e9);
         target = next;
         updated = now;
-        if (!capture) {
-            Vec before = origin;
-            if (followsCourse && activity.travel())
-                origin = motion.follow(next, elapsed, activity == Scene.Kind.FOLLOW || activity == Scene.Kind.RIDE, grounded);
-            else {
-                origin = origin.lerp(next, 1 - Math.exp(-elapsed / 0.08));
-                motion.reset(origin);
-            }
-            turn(elapsed);
-            if (elapsed > 0) {
-                Vec measured = origin.subtract(before).scale(1 / elapsed);
-                velocity = velocity.lerp(measured, 1 - Math.exp(-elapsed * 5));
-            }
-        } else { motion.hold(next); adjustmentVelocity = new Vec(0, 0, 0); }
+        if (capture) {
+            motion.hold(next);
+            adjustmentVelocity = Vec.ZERO;
+            return true;
+        }
+        Vec before = origin;
+        if (course.active() && activity.travel()) {
+            origin = motion.follow(next, elapsed, activity.walking(), grounded);
+        } else {
+            origin = origin.lerp(next, 1 - Math.exp(-elapsed / .08));
+            motion.reset(origin);
+        }
+        Vec arm = previous == null ? null : previous.pose.position().subtract(origin);
+        course.update(elapsed, activity.travel(), arm == null ? 10 : Math.hypot(arm.x(), arm.z()));
+        if (elapsed > 0) {
+            Vec measured = origin.subtract(before).scale(1 / elapsed);
+            velocity = velocity.lerp(measured, 1 - Math.exp(-elapsed * 5));
+        }
         return true;
     }
 
-    public void course(double degrees) {
-        if (!Double.isFinite(degrees)) return;
-        desiredHeading = degrees;
-        if (!followsCourse) { heading = degrees; followsCourse = true; }
-    }
-
-    public void holdCourse() { desiredHeading = heading; turnVelocity = 0; }
-
-    public Vec relative(Vec offset) { return rotate(offset, -heading); }
+    public void course(double degrees) { course.follow(degrees); }
+    public void holdCourse() { course.hold(); }
+    public boolean turning() { return course.turning(); }
+    public boolean adaptsTravel() { return course.active(); }
+    public Vec relative(Vec offset) { return offset.rotateY(-course.heading()); }
+    public int cuts() { return cuts; }
+    public void style(Shot.Type type) { style = type; }
 
     public boolean needsReframe(Scene.Kind kind) {
         if (style != null && style.fixedTravel()) return roadsideFinished || roadsideLeaving;
-        if (!kind.travel() || !followsCourse || reframeRequested
-            || Math.abs(Math.IEEEremainder(desiredHeading - heading, 360)) < 155) return false;
-        reframeRequested = true;
-        return true;
-    }
-
-    public boolean turning() { return tightTurn || Math.abs(Math.IEEEremainder(desiredHeading - heading, 360)) >= 20; }
-
-    private void turn(double seconds) {
-        if (!followsCourse || seconds <= 0) return;
-        double change = Math.IEEEremainder(desiredHeading - heading, 360);
-        if (!activity.travel() || Math.abs(change) < 12) tightTurn = false;
-        else if (Math.abs(change) > 55) tightTurn = true;
-        // Keep the shorter boom through the corner, then ease back without an outward kick.
-        double scaleTarget = tightTurn ? .6 : 1;
-        double scaleSpring = tightTurn ? 3 : 1.5;
-        double scaleError = turnScale - scaleTarget;
-        double scaleChange = (scaleVelocity + scaleSpring * scaleError) * seconds;
-        double scaleDecay = Math.exp(-scaleSpring * seconds);
-        turnScale = Math.clamp(scaleTarget + (scaleError + scaleChange) * scaleDecay, .6, 1);
-        scaleVelocity = (scaleVelocity - scaleSpring * scaleChange) * scaleDecay;
-        double radius = previous == null ? 10 : Math.hypot(previous.position().x() - origin.x(), previous.position().z() - origin.z());
-        double speed = Math.min(22 / (turnScale * turnScale), Math.max(22, Math.toDegrees(4 / Math.max(1, radius))));
-        double offset = -change;
-        double spring = 3.5;
-        double temporary = (turnVelocity + spring * offset) * seconds;
-        double decay = Math.exp(-spring * seconds);
-        double step = Math.clamp(change + (offset + temporary) * decay, -speed * seconds, speed * seconds);
-        heading += step;
-        turnVelocity = Math.clamp((turnVelocity - spring * temporary) * decay, -speed, speed);
+        return kind.travel() && course.reversal();
     }
 
     public Pose local(Pose pose) {
-        return new Pose(rotate(pose.position().subtract(origin), -heading), pose.yaw() - heading, pose.pitch());
+        return new Pose(relative(pose.position().subtract(origin)), pose.yaw() - course.heading(), pose.pitch());
     }
 
-    public boolean sees(Pose pose, Vec focus) { return world.visible(pose.position(), rotate(focus, heading).add(target)); }
+    public boolean sees(Pose pose, Vec focus) {
+        return world.visible(pose.position(), focus.rotateY(course.heading()).add(target));
+    }
 
     public Pose apply(Pose pose, Vec focus, int take, boolean capture) {
         if (pose == null) return null;
-        boolean cut = take != previousTake && !capture;
-        if (cut) { roadside = null; roadsideFinished = roadsideLeaving = false; }
-        if (cut && followsCourse && !capture) {
-            heading = desiredHeading;
-            turnVelocity = 0;
-            reframeRequested = false;
-            turnScale = 1;
-            scaleVelocity = 0;
-            tightTurn = false;
+        if (capture && previous != null) {
+            Vec eye = previous.pose.position();
+            return valid(eye, eye, previous.focus) ? previous.pose : null;
         }
-        Vec offset = pose.position();
-        double radius = Math.hypot(offset.x(), offset.z());
-        double scale = radius == 0 ? 1 : Math.max(turnScale, Math.min(1, 3 / radius));
-        Vec point = rotate(new Vec(offset.x() * scale, offset.y(), offset.z() * scale), heading).add(origin);
-        Vec worldFocus = focus == null ? null : rotate(focus, heading).add(activity.travel() ? origin : target);
-        Pose result = worldFocus == null ? new Pose(point, pose.yaw() + heading, pose.pitch()) : Pose.lookingAt(point, worldFocus);
-        if (capture && previous != null) { result = previous; worldFocus = previousFocus; }
-        else if (followsCourse && focus != null) {
-            if (activity.travel() && style != null && style.fixedTravel() && !roadsideFinished) {
-                if (roadside == null && fixedWindow(pose.position())) roadside = new RoadsideView(point, origin);
-                if (roadside != null) {
-                    Pose planted = roadside.sample(origin, cut ? 0 : elapsed);
-                    Vec future = target.add(velocity.scale(.8));
-                    if (usable(planted.position(), 0) && fits(planted, target, .92)) {
-                        roadsideLeaving |= planted.position().distance(future) > 27
-                            || !fits(planted, future, .72) || !world.visible(planted.position(), future);
-                        previous = planted;
-                        previousFocus = planted.lookAhead(Math.max(1, planted.position().distance(origin)));
-                        previousOrigin = origin;
-                        previousTarget = target;
-                        if (cut) cuts++;
-                        previousTake = take;
-                        return planted;
-                    }
-                }
-                // A sudden turn/obstruction must not strand a planted camera. Recover through
-                // the validated follow selector while its successor is prepared.
-                roadsideFinished = true;
+        boolean cut = previous == null || take != previous.take;
+        if (cut) {
+            resetRoute();
+            course.snap();
+        }
+        Vec point = course.offset(pose.position()).add(origin);
+        Vec aim = focus == null ? null : focus.rotateY(course.heading()).add(activity.travel() ? origin : target);
+        Vec from = cut ? null : previous.pose.position();
+        if (!course.active() || aim == null) {
+            if (!valid(from == null ? point : from, point, aim)) return null;
+            Pose view = aim == null ? new Pose(point, pose.yaw() + course.heading(), pose.pitch()) : Pose.lookingAt(point, aim);
+            return commit(view, aim, take, cut);
+        }
+        TravelRoute route = route(from);
+        if (activity.travel() && style != null && style.fixedTravel() && !roadsideFinished) {
+            Pose planted = planted(route, point, cut);
+            if (planted != null) {
+                Vec look = planted.lookAhead(Math.max(1, planted.position().distance(origin)));
+                return commit(planted, look, take, cut);
             }
-            return travel(point, worldFocus, take, cut);
+            // Recover on the same take while the director prepares a successor.
+            roadsideFinished = true;
         }
-        Vec from = previous == null || cut ? result.position() : previous.position();
-        if (!Scene.inRange(result.position(), target) || !world.clear(from, result.position())
-            || !world.visible(result.position(), target)
-            || worldFocus != null && !worldFocus.equals(target) && !world.visible(result.position(), worldFocus)) return null;
-        previous = result;
-        previousFocus = worldFocus;
-        if (cut) cuts++;
-        previousTake = take;
-        return result;
+        return travel(route, point, aim, take);
     }
 
-    /** Travel framing may shorten, but every applied position still has a clear rider sightline. */
-    private Pose travel(Vec desired, Vec focus, int take, boolean cut) {
-        boolean walking = walking();
-        if (activity.travel()) desired = travelView(desired, cut);
+    private boolean valid(Vec from, Vec point, Vec aim) {
+        return Scene.inRange(point, target) && world.clear(from, point) && world.visible(point, target)
+            && (aim == null || aim.equals(target) || world.visible(point, aim));
+    }
+
+    private Pose commit(Pose pose, Vec focus, int take, boolean cut) {
+        previous = new Applied(pose, focus, origin, target, take);
+        if (cut) cuts++;
+        return pose;
+    }
+
+    private TravelRoute route(Vec from) {
+        return new TravelRoute(world, target, origin, from, course.bearing(), activity, frontViews);
+    }
+
+    private Pose travel(TravelRoute route, Vec desired, Vec focus, int take) {
+        boolean cut = route.from() == null;
+        Vec carried = cut ? desired : route.from().add(origin.subtract(previous.origin));
+        if (activity.travel()) desired = steer(route, desired, carried);
         Vec offset = desired.subtract(target);
         double distance = offset.length();
-        Vec point = null;
-        if (distance > .001) {
-            Vec direction = offset.scale(1 / distance);
-            // Only obstruction shortens the boom; jumping must not change its intended length.
-            double maximum = distance * (cut || activity.travel() ? 1 : Math.min(1, extension + elapsed * 2 / Math.max(.8, distance)));
-            point = nearby(direction, maximum, walking ? .15 : .3);
-            // A rider beside a corner can be inside the padding while the real sightline is clear.
-            if (point == null) point = nearby(direction, maximum, 0);
-        }
+        if (distance <= .001) return null;
+        double maximum = cut || activity.travel() ? distance : Math.min(distance, extension * distance + elapsed * 2);
+        Vec point = route.closestClear(offset.scale(1 / distance), maximum);
         if (point == null) return null;
-
-        Vec from = previous == null || cut ? point : previous.position();
-        Vec nextVelocity = new Vec(0, 0, 0);
-        if (!cut && previous != null) {
-            Vec carried = previousOrigin == null ? from : from.add(origin.subtract(previousOrigin));
-            double movement = walking ? carried.distance(from) : previousTarget == null ? 0 : target.distance(previousTarget);
-            double limit = Math.max(.001, movement * (walking ? 1 : 1.5) + elapsed * (walking ? 6 : 12));
-            double travel = from.distance(point);
-            Vec step = travel > limit ? from.lerp(point, limit / travel) : point;
-            if (activity.travel()) {
-                // Ease composition changes relative to the filtered rig, not the player's jump arc.
-                double spring = 6, decay = Math.exp(-spring * elapsed);
-                Vec error = carried.subtract(point);
-                Vec change = adjustmentVelocity.add(error.scale(spring)).scale(elapsed);
-                Vec eased = point.add(error.add(change).scale(decay));
-                Vec velocity = adjustmentVelocity.subtract(change.scale(spring)).scale(decay);
-                if (eased.distance(point) < .0001) { eased = point; velocity = new Vec(0, 0, 0); }
-                double widening = eased.distance(origin) - carried.distance(origin);
-                if (widening > elapsed * 2) {
-                    double amount = elapsed * 2 / widening;
-                    eased = carried.lerp(eased, amount);
-                    velocity = velocity.scale(amount);
-                }
-                double distanceFromPrevious = from.distance(eased);
-                if (distanceFromPrevious > limit) {
-                    double amount = limit / distanceFromPrevious;
-                    eased = from.lerp(eased, amount);
-                    velocity = velocity.scale(amount);
-                }
-                if (usable(eased, 0) && world.clear(from, eased)) { step = eased; nextVelocity = velocity; }
-            }
-            if (usable(step, 0) && world.clear(from, step)) point = step;
-            else {
-                // The continuous path is blocked. Cut directly to the validated clear destination.
-                cut = true;
-                nextVelocity = new Vec(0, 0, 0);
-            }
+        if (!cut) {
+            Vec step = advance(route, carried, point);
+            // A disconnected destination is safe only as a cut. closestClear already checked it.
+            if (step == null) cut = true;
+            else point = step;
         }
-        adjustmentVelocity = nextVelocity;
-        double ratio = Math.min(1, point.distance(target) / Math.max(.001, distance));
-        // Shorten look-ahead only for a close recovery view. A jump or changing boom length
-        // must not continually move the aim between the live player and the filtered rig.
-        Vec aim = activity.travel() ? target.lerp(focus, Math.min(1, point.distance(target) / 3)) : target.lerp(focus, ratio);
+        double reach = point.distance(target);
+        extension = Math.min(1, reach / distance);
+        Vec aim = target.lerp(focus, activity.travel() ? Math.min(1, reach / 3) : extension);
         if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
-        Pose result = Pose.lookingAt(point, aim);
-        extension = ratio;
-        previous = result;
-        previousFocus = aim;
-        previousTarget = target;
-        previousOrigin = origin;
-        if (cut) cuts++;
-        previousTake = take;
-        return result;
+        return commit(Pose.lookingAt(point, aim), aim, take, cut);
     }
 
-    private boolean walking() { return activity == Scene.Kind.FOLLOW || activity == Scene.Kind.RIDE; }
+    private Vec advance(TravelRoute route, Vec carried, Vec point) {
+        Vec from = route.from();
+        double movement = activity.walking() ? carried.distance(from) : target.distance(previous.target);
+        double limit = Math.max(.001, activity.walking() ? movement + elapsed * 6 : movement * 1.5 + elapsed * 12);
+        if (activity.travel()) {
+            Vec eased = ease(from, carried, point, limit);
+            if (route.usable(eased, 0) && route.connected(eased)) return eased;
+        }
+        adjustmentVelocity = Vec.ZERO;
+        double distance = from.distance(point);
+        Vec step = distance > limit ? from.lerp(point, limit / distance) : point;
+        return route.usable(step, 0) && route.connected(step) ? step : null;
+    }
 
-    private Vec travelView(Vec desired, boolean cut) {
-        if (cut) { avoidance = null; clearSeconds = searchSeconds = 0; }
-        Vec carried = previous == null || previousOrigin == null || cut ? desired : previous.position().add(origin.subtract(previousOrigin));
-        Vec ahead = previousOrigin == null || elapsed <= 0 ? new Vec(0, 0, 0) : origin.subtract(previousOrigin).scale(.65 / elapsed);
+    private Vec ease(Vec from, Vec carried, Vec point, double limit) {
+        // Dampen the change in framing relative to the filtered rig so a hop stays in shot.
+        double spring = 6, decay = Math.exp(-spring * elapsed);
+        Vec error = carried.subtract(point);
+        Vec change = adjustmentVelocity.add(error.scale(spring)).scale(elapsed);
+        Vec eased = point.add(error.add(change).scale(decay));
+        adjustmentVelocity = adjustmentVelocity.subtract(change.scale(spring)).scale(decay);
+        if (eased.distance(point) < .0001) {
+            eased = point;
+            adjustmentVelocity = Vec.ZERO;
+        }
+        double widening = eased.distance(origin) - carried.distance(origin);
+        if (widening > elapsed * 2) {
+            double amount = elapsed * 2 / widening;
+            eased = carried.lerp(eased, amount);
+            adjustmentVelocity = adjustmentVelocity.scale(amount);
+        }
+        double step = from.distance(eased);
+        if (step > limit) {
+            eased = from.lerp(eased, limit / step);
+            adjustmentVelocity = adjustmentVelocity.scale(limit / step);
+        }
+        return eased;
+    }
+
+    private Vec steer(TravelRoute route, Vec desired, Vec carried) {
+        Vec ahead = previous == null || elapsed <= 0 ? Vec.ZERO : origin.subtract(previous.origin).scale(.65 / elapsed);
         ahead = new Vec(ahead.x(), 0, ahead.z());
         if (ahead.length() > 4) ahead = ahead.scale(4 / ahead.length());
-        // Reserve lower-body visibility on descents, without aiming that preference into a rising step.
-        Vec body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
-        if (!walking()) body = target;
-        else if (!world.visible(target, body)) body = target.add(new Vec(0, -.65, 0));
-        boolean preferred = usable(desired, .15) && world.visible(desired, body) && forecast(desired, ahead)
-            && (previous == null || cut || world.clear(previous.position(), desired));
+        Vec body = target;
+        if (activity.walking()) {
+            body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
+            if (!world.visible(target, body)) body = target.add(new Vec(0, -.65, 0));
+        }
+        boolean preferred = route.usable(desired, .15) && world.visible(desired, body)
+            && route.forecast(desired, ahead) && route.connected(desired);
         clearSeconds = preferred ? clearSeconds + elapsed : 0;
-        if (preferred && (avoidance == null || clearSeconds >= .65)) { avoidance = null; return desired; }
-
-        Vec retained = avoidance == null ? carried : origin.add(rotate(avoidance, heading));
-        searchSeconds += elapsed;
-        if (avoidance != null && usable(retained, 0) && world.visible(retained, body)
-            && (forecast(retained, ahead) || searchSeconds < .15)) return retained;
+        if (preferred && (avoidance == null || clearSeconds >= .65)) {
+            avoidance = null;
+            return desired;
+        }
+        if (avoidance != null) {
+            Vec retained = origin.add(avoidance.rotateY(course.heading()));
+            searchSeconds += elapsed;
+            if (route.usable(retained, 0) && world.visible(retained, body)
+                && (searchSeconds < .15 || route.forecast(retained, ahead))) return retained;
+        }
         searchSeconds = 0;
-
-        Vec best = null;
-        double bestScore = Double.POSITIVE_INFINITY;
-        // Keep an established roomy view when a wall or stair edge makes nearby choices alternate.
-        if (carried.distance(target) >= Math.min(3.5, desired.distance(target) * .7)) {
-            bestScore = travelScore(carried, desired, carried, ahead, body, cut, bestScore);
-            if (Double.isFinite(bestScore)) best = carried;
-        }
-        Vec offset = desired.subtract(origin);
-        double radius = Math.hypot(offset.x(), offset.z());
-        Vec[] arms = {offset, rotate(offset, -20), rotate(offset, 20), rotate(offset, -40), rotate(offset, 40),
-            rotate(new Vec(0, offset.y(), -radius), desiredHeading)};
-        // Low cover can leave a full-length route below the preferred walking/riding camera.
-        double[] lifts = walking() ? new double[]{0, .75, 1.5, 3, 4.5, 6, .75 - offset.y(), .25 - offset.y()}
-            : new double[]{0, .75, 1.5, 3, 4.5, 6};
-        for (double lift : lifts) {
-            for (Vec arm : arms) {
-                Vec candidate = origin.add(arm).add(new Vec(0, lift, 0));
-                double score = travelScore(candidate, desired, carried, ahead, body, cut, bestScore);
-                if (score < bestScore) { best = candidate; bestScore = score; }
-            }
-        }
-        if (best != null) avoidance = rotate(best.subtract(origin), -heading);
-        return best == null ? desired : best;
+        Vec best = route.avoid(desired, carried, ahead, body);
+        if (best == null) return desired;
+        avoidance = relative(best.subtract(origin));
+        return best;
     }
-
-    private boolean forecast(Vec point, Vec ahead) {
-        if (!world.clear(point, point.add(ahead), .15)) return false;
-        // Check the swept sightline too: a trunk can miss the camera yet cross the view.
-        for (double fraction : new double[]{.5, 1}) {
-            Vec step = ahead.scale(fraction);
-            if (!world.visible(point.add(step), target.add(step), .15)) return false;
-        }
-        return true;
-    }
-
-    private double travelScore(Vec point, Vec desired, Vec carried, Vec ahead, Vec body, boolean cut, double bestScore) {
-        double deviation = point.distance(desired), change = point.distance(carried);
-        double score = deviation * deviation + change * change * .5;
-        if (score >= bestScore || !usable(point, .15)) return Double.POSITIVE_INFINITY;
-        if (!world.visible(point, body)) score += 64;
-        if (score >= bestScore) return Double.POSITIVE_INFINITY;
-        // Look ahead so the rig adjusts height or moves sideways before impact.
-        if (!forecast(point, ahead)) score += 256;
-        if (score >= bestScore) return Double.POSITIVE_INFINITY;
-        if (previous != null && !cut && !world.clear(previous.position(), point)) score += 256;
-        return score;
-    }
-
-    private Vec nearby(Vec direction, double maximum, double margin) {
-        Vec point = along(direction, maximum, margin);
-        if (point != null) return point;
-        // A corner can block the old viewing direction completely; try the new course nearby.
-        for (int side : new int[]{0, 180, 90, -90}) {
-            Vec candidate = rotate(new Vec(0, .2, -1.25), desiredHeading + side).add(target);
-            if (usable(candidate, margin)) return candidate;
-        }
-        return null;
-    }
-
-    private Vec along(Vec direction, double maximum, double margin) {
-        double minimum = Math.min(.8, maximum);
-        Vec far = target.add(direction.scale(maximum));
-        if (usable(far, margin)) return far;
-        Vec near = target.add(direction.scale(minimum));
-        if (!usable(near, margin)) return null;
-        // Fixed work per frame; the padded arm also leaves room before foliage reaches the camera.
-        for (int i = 0; i < 10 && maximum - minimum > .01; i++) {
-            double middle = (minimum + maximum) * .5;
-            Vec candidate = target.add(direction.scale(middle));
-            if (usable(candidate, margin)) { minimum = middle; near = candidate; }
-            else maximum = middle;
-        }
-        return near;
-    }
-
-    private boolean usable(Vec point, double margin) {
-        if (!frontViews && activity.travel()) {
-            double radians = Math.toRadians(desiredHeading);
-            Vec offset = point.subtract(target);
-            if (-Math.sin(radians) * offset.x() + Math.cos(radians) * offset.z() > .05) return false;
-        }
-        return Scene.inRange(point, target) && world.clear(point, point, margin) && world.visible(point, target, walking() ? 0 : margin);
-    }
-
-    public int cuts() { return cuts; }
-
-    public void style(Shot.Type type) { style = type; }
 
     public void worldLens(double value) {
         if (Double.isFinite(value) && value > 0 && value < 180) worldFov = value;
     }
 
     public void viewport(double conservativeFov, double aspect, boolean bars, double width, double height) {
-        this.fov = Math.min(worldFov, conservativeFov);
+        fov = Math.min(worldFov, conservativeFov);
         projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
         bodyWidth = Math.max(.6, width);
         bodyHeight = Math.max(1, height);
@@ -367,35 +251,42 @@ public final class MovingGeometry implements Geometry {
         return projection.fits(pose, body, bodyWidth, bodyHeight, fill);
     }
 
-    /** Leave time to prepare a successor; a fresh rig has no motion history yet. */
-    boolean fixedWindow(Vec local) {
-        if (!activity.travel() || velocity.length() > 9) return false;
-        Vec point = rotate(local, heading).add(origin);
-        if (!usable(point, .15)) return false;
-        for (double seconds : new double[]{0, 1, 2}) {
+    private Pose planted(TravelRoute route, Vec point, boolean cut) {
+        if (roadside == null) {
+            if (!windowAt(point)) return null;
+            roadside = new RoadsideView(point, origin);
+        }
+        Pose view = roadside.sample(origin, cut ? 0 : elapsed);
+        if (!route.usable(view.position(), 0) || !fits(view, target, .92)) return null;
+        Vec future = target.add(velocity.scale(.8));
+        roadsideLeaving |= view.position().distance(future) > 27
+            || !fits(view, future, .72) || !world.visible(view.position(), future);
+        return view;
+    }
+
+    boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
+
+    private boolean windowAt(Vec point) {
+        if (!activity.travel() || velocity.length() > 9 || !route(null).usable(point, .15)) return false;
+        for (int seconds = 0; seconds <= 2; seconds++) {
             Vec future = target.add(velocity.scale(seconds));
             double distance = point.distance(future);
-            Pose aim = Pose.lookingAt(point, future);
-            if (distance < 6 || distance > 26 || !fits(aim, future, .65) || !world.visible(point, future, .15)) return false;
+            if (distance < 6 || distance > 26 || !fits(Pose.lookingAt(point, future), future, .65)
+                || !world.visible(point, future, .15)) return false;
         }
         return true;
     }
 
-    public boolean adaptsTravel() { return followsCourse; }
-
     @Override public boolean clear(Vec from, Vec to, double margin) {
-        return world.clear(rotate(from, heading).add(origin), rotate(to, heading).add(origin), margin);
+        return world.clear(from.rotateY(course.heading()).add(origin), to.rotateY(course.heading()).add(origin), margin);
     }
+
     @Override public boolean visible(Vec from, Vec to, double margin) {
-        return world.visible(rotate(from, heading).add(origin), rotate(to, heading).add(target), margin);
+        return world.visible(from.rotateY(course.heading()).add(origin), to.rotateY(course.heading()).add(target), margin);
     }
 
     @Override public double viewQuality(Pose view) {
-        return world.viewQuality(new Pose(rotate(view.position(), heading).add(origin), view.yaw() + heading, view.pitch()));
-    }
-
-    private static Vec rotate(Vec point, double degrees) {
-        double angle = Math.toRadians(degrees), cosine = Math.cos(angle), sine = Math.sin(angle);
-        return new Vec(point.x() * cosine - point.z() * sine, point.y(), point.x() * sine + point.z() * cosine);
+        Vec position = view.position().rotateY(course.heading()).add(origin);
+        return world.viewQuality(new Pose(position, view.yaw() + course.heading(), view.pitch()));
     }
 }

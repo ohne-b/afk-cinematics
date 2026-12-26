@@ -3,14 +3,14 @@ package dev.ohneb.afkcinematics.core;
 /** A damped tracking point shared by the camera and its aim. */
 final class FollowMotion {
     private record Axis(double position, double velocity) { }
-    private Vec position, velocity = new Vec(0, 0, 0), previous;
+    private Vec position, velocity = Vec.ZERO, previous;
     private double groundY, airborne, previousHeight, verticalSpring = 7;
 
     FollowMotion(Vec start) { reset(start); }
 
     void reset(Vec start) {
         position = previous = start;
-        velocity = new Vec(0, 0, 0);
+        velocity = Vec.ZERO;
         groundY = start.y();
         previousHeight = start.y();
         airborne = 0;
@@ -19,7 +19,7 @@ final class FollowMotion {
 
     void hold(Vec next) {
         previous = next;
-        velocity = new Vec(0, 0, 0);
+        velocity = Vec.ZERO;
         groundY = next.y();
         previousHeight = next.y();
         airborne = 0;
