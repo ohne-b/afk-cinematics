@@ -191,6 +191,28 @@ class FishingResizeTest {
         assertEquals(Shot.Type.CAST_LINE, session.type());
     }
 
+    @Test void aResizeCanUseAnEnabledShoulderWhenNeitherBankFits() {
+        var session = twoAngles(narrowBank(), CinematicConfig.Transition.CUT);
+        session.viewport(70, NARROW, true, .6, 1.3);
+        assertFramed(session.frame(2 * TICK + 1), NARROW, FLOAT);
+        assertEquals(Shot.Type.CAST_LINE, session.type());
+        assertEquals(2, session.take());
+    }
+
+    @Test void anOrdinaryResizeChecksAtMostTwoCompleteCurves() {
+        var bank = new Shore() {
+            int paths;
+            @Override public boolean valid(Shot shot, Vec entry, Vec... targets) {
+                paths++;
+                return false;
+            }
+        };
+        var search = new FishingSearch(PLAYER, FLOAT, new CinematicConfig(), new ShotHistory(), new Random(2));
+        var lens = Projection.perspective(70, NARROW, true);
+        assertNull(search.recover(Shot.Type.ANGLER, null, bank, lens, 0));
+        assertEquals(2, bank.paths);
+    }
+
     @Test void anUnfinishedNextSearchCanRescueTheCastAfterAResize() {
         for (boolean blocked : new boolean[]{false, true}) {
             var bank = narrowBank();
@@ -425,7 +447,8 @@ class FishingResizeTest {
         shore.blocked = true;
         session.viewport(70, NARROW, true, .6, 1.3);
         assertNull(session.frame(4 * TICK));
-        assertEquals(2, shore.blockedAttempts);
+        assertEquals(6, shore.blockedAttempts, "Check only the opening point of each blocked bank angle");
+        assertEquals(0, shore.longestSweep, 1e-10);
         assertEquals(first, session.current());
         assertEquals(1, session.take());
         assertTrue(session.ended());

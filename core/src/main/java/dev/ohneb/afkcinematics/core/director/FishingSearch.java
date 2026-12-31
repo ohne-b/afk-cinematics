@@ -92,21 +92,26 @@ final class FishingSearch {
         lens = liveLens;
         distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
         int view = 0;
-        while (view < VIEWS && probes < 2) {
+        while (outgoing != null && view < VIEWS && probes < 2) {
             Shot shot = compose(preferred, view++);
             if (shot == null) continue;
             probes++;
             var plan = checked(shot, geometry);
             if (plan != null) return plan;
         }
-        if (outgoing == null) return null;
-
-        // A wall across the cast can block both mirrored angles. Filter out
-        // blocked endpoints before checking up to two more complete curves.
-        // Reuse the same view order for the outgoing correction. If there is
-        // no room for it either, try the as-yet unchecked requested angles.
-        probes = 0;
-        var remaining = outgoing == preferred ? List.of(preferred) : List.of(outgoing, preferred);
+        // A wall can block both mirrors. On a resize, try other angles of the
+        // same shot before switching styles. During Next, keep the outgoing
+        // correction available before trying the remaining requested angles.
+        List<Shot.Type> remaining;
+        if (outgoing == null) {
+            remaining = new ArrayList<>(types);
+            remaining.remove(preferred);
+            remaining.addFirst(preferred);
+        } else {
+            remaining = outgoing == preferred ? List.of(preferred) : List.of(outgoing, preferred);
+        }
+        // Reject blocked endpoints before spending either full curve check.
+        int paths = 0;
         for (var type : remaining) {
             for (int i = type == preferred ? view : 0; i < VIEWS; i++) {
                 Shot shot = compose(type, i);
@@ -116,7 +121,7 @@ final class FishingSearch {
                 if (!environment.clear(shot.start(), shot.start())
                     || !environment.clear(shot.end(), shot.end())) continue;
                 if (environment.valid(shot, shot.start(), bobber, subject)) return new ShotPlanner.Plan(shot, scene);
-                if (++probes == 2) return null;
+                if (++paths == 2) return null;
             }
         }
         return null;
