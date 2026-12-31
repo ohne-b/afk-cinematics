@@ -1,10 +1,13 @@
 package dev.ohneb.afkcinematics.core;
 
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConfigTest {
@@ -38,6 +41,55 @@ class ConfigTest {
         assertFalse(new ConfigStore(path).config().keepChat);
         assertTrue(Files.readString(path).contains("\"future\""));
         assertEquals(600, new ConfigStore(path).config().idleSeconds);
+    }
+
+    @Test void preservesUnknownChoicesUntilAReplacementIsSaved() throws Exception {
+        var path = directory.resolve("settings.json");
+        String original = """
+            {"motion":"futureMotion","subject":"other_subject","pace":"extra_long",
+             "transition":"crossfade","soundtrack":"other_playlist"}
+            """;
+        Files.writeString(path, original);
+        var store = new ConfigStore(path);
+        var defaults = new CinematicConfig();
+        var draft = store.config().copy();
+        assertEquals(defaults.motion, draft.motion);
+        assertEquals(defaults.subject, draft.subject);
+        assertEquals(defaults.pace, draft.pace);
+        assertEquals(defaults.transition, draft.transition);
+        assertEquals(defaults.soundtrack, draft.soundtrack);
+
+        draft.music = true;
+        assertTrue(store.save(draft));
+        assertTrue(store.save());
+        var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        assertTrue(saved.get("music").getAsBoolean());
+        for (var entry : JsonParser.parseString(original).getAsJsonObject().entrySet())
+            assertEquals(entry.getValue(), saved.get(entry.getKey()), entry.getKey());
+
+        draft.transition = CinematicConfig.Transition.FADE;
+        assertTrue(store.save(draft));
+        assertEquals(draft.transition, new ConfigStore(path).config().transition);
+        draft.transition = defaults.transition;
+        assertTrue(store.save(draft));
+        saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        assertEquals("cut", saved.get("transition").getAsString());
+        assertEquals("futureMotion", saved.get("motion").getAsString());
+    }
+
+    @Test void failedSaveDoesNotForgetAnUnknownChoice() throws Exception {
+        var path = directory.resolve("settings.json");
+        String original = "{\"pace\":\"future_pace\"}";
+        Files.writeString(path, original);
+        var store = new ConfigStore(path);
+        var draft = store.config().copy();
+        draft.pace = CinematicConfig.Pace.QUICK;
+        Files.writeString(path, "{}");
+        assertFalse(store.save(draft));
+        Files.writeString(path, original);
+        assertTrue(store.save());
+        var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        assertEquals("future_pace", saved.get("pace").getAsString());
     }
 
     @Test void wildlifeAndAfkChoicesPersist() throws Exception {
@@ -93,7 +145,7 @@ class ConfigTest {
         assertTrue(store.save());
         assertEquals(store.config().shots, new ConfigStore(path).config().shots);
         assertEquals(75, new ConfigStore(path).config().playerShare);
-        var saved = com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
         var catalog = saved.getAsJsonArray("knownShots");
         catalog.remove(catalog.size() - 1);
         Files.writeString(path, saved.toString());

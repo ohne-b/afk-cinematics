@@ -22,6 +22,7 @@ public final class ConfigStore {
         .setPrettyPrinting().serializeNulls().create();
 
     private final CinematicConfig config = new CinematicConfig();
+    private final JsonObject unknownChoiceFallbacks = new JsonObject();
     private JsonObject document = new JsonObject();
     private ConfigFile file;
     private String error = "";
@@ -94,7 +95,9 @@ public final class ConfigStore {
     }
 
     private <T extends Enum<T>> T choice(String key, T fallback) {
-        T choice = parse(fallback.getDeclaringClass(), string(document.get(key)));
+        String name = string(document.get(key));
+        T choice = parse(fallback.getDeclaringClass(), name);
+        if (name != null && choice == null) unknownChoiceFallbacks.add(key, JSON.toJsonTree(fallback));
         return choice == null ? fallback : choice;
     }
 
@@ -128,6 +131,10 @@ public final class ConfigStore {
 
     private JsonObject encode(CinematicConfig snapshot) {
         var updated = JSON.toJsonTree(snapshot).getAsJsonObject();
+        // Keep a newer version's choice on disk while this version uses its fallback.
+        for (var entry : unknownChoiceFallbacks.entrySet()) {
+            if (entry.getValue().equals(updated.get(entry.getKey()))) updated.remove(entry.getKey());
+        }
         // The runtime enables a fallback if every selected shot comes from a newer version.
         // Saving an unrelated setting must preserve both original lists in that case.
         if (snapshot.shots.size() == Shot.Type.values().length && onlyUnknownShots()) {
@@ -177,6 +184,8 @@ public final class ConfigStore {
             error = "Could not save settings.";
             return false;
         }
+        // Only a successful replacement retires an unknown choice.
+        unknownChoiceFallbacks.keySet().removeIf(key -> !document.get(key).equals(updated.get(key)));
         document = updated;
         config.copyFrom(snapshot);
         error = "";
