@@ -73,7 +73,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                 });
                 context.takeScreenshot(TestScreenshotOptions.of("shot-settings").withDestinationDir(artifacts));
                 context.runOnClient(client -> {
-                    press(screen, "Enable all");
+                    shotAdvice(screen);
                     camera(screen);
                 });
                 context.takeScreenshot(TestScreenshotOptions.of("camera-settings").withDestinationDir(artifacts));
@@ -243,6 +243,27 @@ public final class SettingsGameTest implements FabricClientGameTest {
         button(screen, "Along the bank: ON");
         showShotSet(screen, Shot.Type.ARC);
         button(screen, "Orbit: ON");
+    }
+
+    private static void shotAdvice(SettingsScreen screen) {
+        press(screen, "Orbit: ON");
+        require(screen.status().equals(text("shots.need_afk", text("shots.set.scenery"))),
+            "An empty AFK group had no guidance");
+        press(screen, "Overhead: OFF");
+        require(screen.status().getString().isEmpty(), "Mixed did not allow a scenery-only selection");
+        go(screen, "AFK");
+        press(screen, "Subject: Mixed");
+        var playerWarning = text("shots.need_player", text("shot.arc"));
+        require(screen.status().equals(playerWarning), "Player accepted a scenery-only selection");
+        press(screen, "AFK auto-start: ON");
+        require(screen.status().getString().isEmpty(), "Inactive AFK settings obscured other controls");
+        press(screen, "AFK auto-start: OFF");
+        go(screen, "Shots");
+        require(screen.status().equals(playerWarning), "Changing tabs lost the incompatible subject warning");
+        press(screen, "Enable all");
+        require(screen.status().getString().isEmpty(), "A preset left a stale selection warning");
+        go(screen, "AFK");
+        button(screen, "Subject: Player").onPress(SHIFT_SPACE);
     }
 
     private static void camera(SettingsScreen screen) {

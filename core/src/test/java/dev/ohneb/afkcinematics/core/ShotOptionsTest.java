@@ -13,6 +13,32 @@ class ShotOptionsTest {
         public boolean visible(Vec from, Vec target, double margin) { return true; }
     };
 
+    @Test void afkAvailabilityAccountsForTheSelectedSubjectAndStillFallback() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ANGLER, Shot.Type.TRAIL);
+        for (var subject : CinematicConfig.Subject.values()) {
+            config.subject = subject;
+            assertFalse(config.hasAfkShots());
+        }
+        config.shots.add(Shot.Type.OVERHEAD);
+        config.subject = CinematicConfig.Subject.SCENERY;
+        assertTrue(config.hasAfkShots());
+        config.subject = CinematicConfig.Subject.MIXED;
+        config.playerShare = 100;
+        assertTrue(config.hasAfkShots(), "Mixed can fall back to scenery");
+        config.subject = CinematicConfig.Subject.PLAYER;
+        assertFalse(config.hasAfkShots());
+        assertEquals(0, ShotSearch.playerAttempts(config));
+
+        config.motion = CinematicConfig.Motion.STILL;
+        assertTrue(config.hasAfkShots());
+        assertTrue(ShotSearch.playerAttempts(config) > 0);
+        assertEquals(EnumSet.of(Shot.Type.ANGLER, Shot.Type.TRAIL, Shot.Type.OVERHEAD), config.shots);
+        config.motion = CinematicConfig.Motion.GENTLE;
+        config.shots.clear();
+        assertTrue(config.hasAfkShots());
+    }
+
     @Test void eachSelectedStyleHasItsOwnCameraMotion() {
         for (Shot.Type type : Shot.Type.values()) {
             if (type.sceneryOnly() || type.travelOnly() || type.fishingOnly()) continue;

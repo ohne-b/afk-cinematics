@@ -51,12 +51,7 @@ public final class ShotSearch {
     }
 
     static List<Shot.Type> stylesFor(Scene scene, CinematicConfig config) {
-        var styles = new ArrayList<>(config.shots);
-        if (config.motion == CinematicConfig.Motion.STILL || styles.isEmpty()) {
-            styles.clear();
-            styles.add(Shot.Type.STILL);
-        }
-        styles.removeIf(type -> type.travelOnly() || type.fishingOnly() || !scene.scenery() && type.sceneryOnly());
+        var styles = new ArrayList<>(config.afkShots(scene.scenery()));
         if (scene.kind() == Scene.Kind.GROUND)
             styles.removeIf(type -> type == Shot.Type.FLYOVER || type == Shot.Type.OVERHEAD
                 || type == Shot.Type.REVEAL || type == Shot.Type.CRANE
@@ -83,9 +78,7 @@ public final class ShotSearch {
     }
 
     static int playerAttempts(CinematicConfig config) {
-        int styles = config.motion == CinematicConfig.Motion.STILL || config.shots.isEmpty() ? 1
-            : (int)config.shots.stream().filter(type -> !type.sceneryOnly() && !type.travelOnly() && !type.fishingOnly()).count();
-        return PLAYER_ANGLES.size() * (PLAYER_DISTANCES.size() + 1) * styles;
+        return PLAYER_ANGLES.size() * (PLAYER_DISTANCES.size() + 1) * config.afkShots(false).size();
     }
 
     /** Each call validates at most one candidate, keeping terrain work spread over client ticks. */

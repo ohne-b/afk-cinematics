@@ -98,6 +98,18 @@ public final class CinematicConfig {
         if (shots.isEmpty()) shots.addAll(EnumSet.allOf(Shot.Type.class));
     }
 
+    /** Terrain can still reject a move. Mixed sessions may fall back to either subject. */
+    public boolean hasAfkShots() {
+        return !afkShots(subject != Subject.PLAYER).isEmpty();
+    }
+
+    EnumSet<Shot.Type> afkShots(boolean scenery) {
+        if (motion == Motion.STILL || shots.isEmpty()) return EnumSet.of(Shot.Type.STILL);
+        var eligible = shots.clone();
+        eligible.removeIf(type -> type.travelOnly() || type.fishingOnly() || !scenery && type.sceneryOnly());
+        return eligible;
+    }
+
     public double fieldOfView(double normal) {
         return useGameFov ? normal : FOV.clamp(customFov);
     }
