@@ -42,6 +42,19 @@ class WildlifeShotTest {
         assertTrue(left && right);
     }
 
+    @Test void trackingAStepIsIndependentOfFrameRate() {
+        var shot = WildlifeShot.compose(FOX, new CinematicConfig(), new Random(2));
+        Vec target = FOX.focus().add(new Vec(1, .2, -.25));
+        Vec expected = FOX.focus().lerp(target, 1 - 4 * Math.exp(-3));
+        for (int frames : new int[]{1, 5, 15, 72}) {
+            var tracking = new WildlifeShot(shot, 0);
+            Vec focus = FOX.focus();
+            for (int i = 1; i <= frames; i++)
+                focus = tracking.follow(focus, target, 500_000_000L * i / frames);
+            assertEquals(0, expected.distance(focus), 1e-10);
+        }
+    }
+
     @Test void reducedMotionShortensTheArcAndStillNeverMoves() {
         var config = new CinematicConfig();
         config.motion = CinematicConfig.Motion.REDUCED;

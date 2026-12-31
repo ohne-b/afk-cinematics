@@ -13,6 +13,13 @@ public interface Geometry {
     default Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return null; }
     default Scene wildlife(Vec anchor, double bearing, String lastSpecies, int probe) { return null; }
     default boolean available(Scene scene, Vec camera) { return true; }
+
+    /** Snapshot of the selected animal, only while loaded, eligible and visible from this camera. */
+    record WildlifeTarget(Vec center, double width, double height) {
+        public Vec focus() { return center.add(new Vec(0, .05 * height, 0)); }
+    }
+    default WildlifeTarget wildlifeTarget(Scene scene, Vec camera) { return null; }
+
     // A geometry without visual samples ranks all clear shots equally.
     default double viewQuality(Pose view) { return 5; }
 

@@ -7,9 +7,11 @@ import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import org.junit.jupiter.api.Test;
+
 import java.util.EnumSet;
 import java.util.Random;
 import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class WildlifeHandoffTest {
@@ -21,15 +23,23 @@ class WildlifeHandoffTest {
     private static class World implements Geometry {
         boolean live = true;
         Scene blocked;
-        int encounters;
+        Vec target = FOX.focus(), checkedCenter;
+        int encounters, searches;
         public boolean clear(Vec a, Vec b, double margin) { return true; }
         public boolean visible(Vec a, Vec b, double margin) { return true; }
         public boolean valid(Shot shot, Vec entry, Vec... subjects) {
+            if (subjects.length == 1) checkedCenter = subjects[0];
             return blocked == null || !shot.focusStart().equals(blocked.focus());
         }
-        public Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return probe == 0 ? LAND : null; }
+        public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
+            if (probe == 0) searches++;
+            return probe == 0 ? LAND : null;
+        }
         public Scene wildlife(Vec anchor, double bearing, String excluded, int probe) { encounters++; return FOX; }
         public boolean available(Scene scene, Vec camera) { return scene.animal() == null || live; }
+        public WildlifeTarget wildlifeTarget(Scene scene, Vec camera) {
+            return live ? new WildlifeTarget(target.subtract(new Vec(0, .05, 0)), .9, 1) : null;
+        }
     }
 
     private static CinematicSession session(World world) {
@@ -37,16 +47,26 @@ class WildlifeHandoffTest {
     }
 
     private static CinematicSession session(World world, CinematicConfig.Transition transition) {
+        return session(world, transition, Shot.Type.STILL);
+    }
+
+    private static CinematicSession tracking(World world) {
+        return session(world, CinematicConfig.Transition.CUT, Shot.Type.DRIFT);
+    }
+
+    private static CinematicSession session(World world, CinematicConfig.Transition transition, Shot.Type style) {
         var config = new CinematicConfig();
         config.transition = transition;
         config.subject = CinematicConfig.Subject.SCENERY;
         config.pace = CinematicConfig.Pace.QUICK;
-        config.shots = EnumSet.of(Shot.Type.STILL);
+        config.shots = EnumSet.of(style);
         // Force the occasional wildlife branch and the minimum six-second duration.
         var random = new Random(2) {
             @Override public double nextDouble() { return 0; }
         };
-        return new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, random);
+        var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, random);
+        session.viewport(70, 16.0 / 9, true, .4, 1.3);
+        return session;
     }
 
     @Test void wildlifeCannotReplaceASelectedPlayerViewInMixedMode() {
@@ -65,6 +85,88 @@ class WildlifeHandoffTest {
         var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, history, random);
         assertEquals(Scene.Kind.PLAYER, planner.next(world).scene().kind());
         assertEquals(0, world.encounters);
+    }
+
+    @Test void theFirstFrameReacquiresTheAnimalAndLaterFramesEaseTowardIt() {
+        var world = new World();
+        var session = tracking(world);
+        long now = advanceTo(session, 3, 0);
+        for (int i = 0; i < 110; i++) {
+            session.tick(now += TICK);
+            assertNotNull(session.frame(now));
+        }
+        assertEquals(1, world.encounters);
+        world.target = FOX.focus().add(new Vec(.5, 0, 0));
+        now = advanceTo(session, 4, now);
+        Vec opening = session.focus();
+        assertEquals(world.target, opening);
+        assertEquals(world.target.subtract(new Vec(0, .05, 0)), world.checkedCenter);
+        world.target = opening.add(new Vec(1, 0, 0));
+        double moved = 0;
+        for (int i = 0; i < 20; i++) {
+            session.tick(now += TICK);
+            assertNotNull(session.frame(now));
+            double next = session.focus().distance(opening);
+            assertTrue(moved < next && next < 1 && next - moved < .12);
+            moved = next;
+        }
+        assertTrue(moved > .97);
+        assertEquals(4, session.take());
+    }
+
+    @Test void stillAndHeldViewsDoNotFollowAnAnimal() {
+        var world = new World();
+        var still = session(world);
+        long now = advanceTo(still, 4, 0);
+        Pose fixed = still.current();
+        world.target = FOX.focus().add(new Vec(.5, 0, 0));
+        assertEquals(fixed, still.frame(now + 12 * TICK));
+
+        var moving = tracking(world);
+        now = advanceTo(moving, 4, 0);
+        Pose held = moving.current();
+        Vec focus = moving.focus();
+        moving.beginCapture(now);
+        world.target = world.target.add(new Vec(1, 0, 0));
+        assertEquals(held, moving.frame(now += 15 * TICK));
+        moving.endCapture(now);
+        assertEquals(held, moving.frame(now));
+        assertNotNull(moving.frame(now + TICK));
+        double moved = moving.focus().distance(focus);
+        assertTrue(moved > 0 && moved < .08, "Capture time leaked into the pan");
+    }
+
+    @Test void aCroppedAnimalUsesThePreparedSuccessorWithoutRestartingTheSearch() {
+        var world = new World();
+        var session = tracking(world);
+        long now = advanceTo(session, 4, 0);
+        for (int i = 0; i < 90; i++) {
+            session.tick(now += TICK);
+            assertNotNull(session.frame(now));
+        }
+        int searches = world.searches;
+        session.viewport(30, .5, true, .4, 1.3);
+        world.target = FOX.focus().add(new Vec(2, 0, 0));
+        assertNotNull(session.frame(now += TICK));
+        assertEquals(FOX.focus(), session.focus());
+        session.tick(now += TICK);
+        assertNotNull(session.frame(now));
+        assertEquals(5, session.take());
+        assertEquals(searches, world.searches);
+    }
+
+    @Test void losingAnAnimalDuringCaptureKeepsThePoseUntilRelease() {
+        var world = new World();
+        var session = tracking(world);
+        long now = advanceTo(session, 4, 0);
+        Pose held = session.current();
+        session.beginCapture(now);
+        world.live = false;
+        session.tick(now += TICK);
+        assertEquals(held, session.frame(now));
+        assertEquals(4, session.take());
+        session.endCapture(now += TICK);
+        assertTrue(advanceTo(session, 5, now) - now < 2_000_000_000L);
     }
 
     @Test void aLostAnimalRequestsOnlyOneReplacement() {

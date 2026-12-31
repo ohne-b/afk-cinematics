@@ -76,7 +76,7 @@ public final class WorldGeometry implements Geometry {
         }
         if (animals.isEmpty()) return null;
         Mob animal = animals.get(probe % animals.size());
-        Vec focus = point(animal.position().add(0, animal.getBbHeight() * .55, 0));
+        Vec focus = target(animal).focus();
         double angle = Math.toRadians(bearing + probe * 137.5);
         double radius = Math.clamp(animal.getBbWidth() * 5, 5, 9);
         Vec camera = focus.add(new Vec(Math.sin(angle) * radius, .7, Math.cos(angle) * radius));
@@ -91,13 +91,22 @@ public final class WorldGeometry implements Geometry {
         if (scene != null && scene.kind() == Scene.Kind.SLEEP)
             return frames(camera, scene.focus(), scene.focus(), 1.8, .6);
         if (scene == null || scene.animal() == null) return true;
-        if (!(level.getEntity(scene.animal().id()) instanceof Mob animal)
-            || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return false;
+        var live = wildlifeTarget(scene, camera);
+        return live != null && frames(camera, scene.focus(), live.center(), live.width(), live.height());
+    }
+
+    private static WildlifeTarget target(Mob animal) {
+        return new WildlifeTarget(point(animal.getBoundingBox().getCenter()), animal.getBbWidth(), animal.getBbHeight());
+    }
+
+    @Override public WildlifeTarget wildlifeTarget(Scene scene, Vec camera) {
+        if (scene == null || scene.animal() == null || !(level.getEntity(scene.animal().id()) instanceof Mob animal)
+            || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return null;
         var block = animal.blockPosition();
-        if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
-        Vec center = point(animal.getBoundingBox().getCenter());
-        if (center.distance(scene.focus()) >= 2.5 || !visible(camera, center)) return false;
-        return frames(camera, scene.focus(), center, animal.getBbWidth(), animal.getBbHeight());
+        if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return null;
+        var live = target(animal);
+        if (live.center().distance(scene.focus()) >= 2.5 || !visible(camera, live.center())) return null;
+        return live;
     }
 
     private static boolean frames(Vec camera, Vec focus, Vec center, double width, double height) {

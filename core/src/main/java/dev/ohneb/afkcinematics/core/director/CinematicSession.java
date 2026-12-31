@@ -32,6 +32,7 @@ public final class CinematicSession {
     private Vec fishingTarget;
     private ReleasedCast releasedCast;
     private PlayerFraming viewport;
+    private WildlifeShot wildlife;
 
     private ShotPlanner pending;
     private Advance advance = Advance.SCHEDULED;
@@ -71,11 +72,6 @@ public final class CinematicSession {
         double interval = (time - previousTick) / 1e9;
         previousTick = time;
         tickSeconds = Math.clamp(tickSeconds + (interval - tickSeconds) * .25, .05, 1);
-        if (advance == Advance.SCHEDULED && scene != null && scene.animal() != null
-            && !geometry.available(scene, current.position())) {
-            advance = Advance.EARLY;
-            handoff = time;
-        }
         if (pending == null) {
             if (time < retryAt || !needsPlan(time)) return;
             pending = new ShotPlanner(subject, entry, bearing, config, history, random, activity, fishingTarget);
@@ -101,6 +97,7 @@ public final class CinematicSession {
         if (!update(now)) return null;
         if (capturing()) {
             if (shot == null) return null;
+            if (wildlife != null) wildlifeFocus(current.position());
             return valid(current, currentFocus, current.position(), scene) ? current : end();
         }
         long time = clock.now();
@@ -144,6 +141,7 @@ public final class CinematicSession {
         shot = plan.shot();
         scene = plan.scene();
         framed = destination;
+        wildlife = scene.animal() == null ? null : new WildlifeShot(destination, time);
         history.add(scene, destination);
         take++;
         current = next;
@@ -167,7 +165,10 @@ public final class CinematicSession {
         Shot active = fishingView() ? aimAtHook(shot, scene) : framed;
         Pose next = active.sample(seconds);
         Vec focus = active.focus(seconds);
-        if (releasedCast != null) {
+        if (wildlife != null) {
+            focus = wildlifeFocus(next.position());
+            next = Pose.lookingAt(next.position(), focus);
+        } else if (releasedCast != null) {
             // Keep the outgoing move, gently returning the aim to the player while a fresh view is planned.
             double t = (double)(time - releasedCast.started()) / EARLY_CUT;
             focus = releasedCast.focus().lerp(subject, Pose.ease(t));
@@ -177,6 +178,21 @@ public final class CinematicSession {
         current = next;
         currentFocus = focus;
         return current;
+    }
+
+    private Vec wildlifeFocus(Vec eye) {
+        if (advance == Advance.EARLY) return currentFocus;
+        var live = geometry.forScene(scene).wildlifeTarget(scene, eye);
+        if (live != null) {
+            Vec aim = capturing() ? currentFocus : wildlife.follow(currentFocus, live.focus(), clock.now());
+            if (WildlifeShot.fits(Pose.lookingAt(eye, aim), live, viewport)) return aim;
+        }
+        // Keep the last clear aim and any prepared successor when the animal leaves.
+        if (advance == Advance.SCHEDULED) {
+            advance = Advance.EARLY;
+            handoff = clock.now();
+        }
+        return currentFocus;
     }
 
     private boolean validDestination(Shot destination, Scene view) {
@@ -226,6 +242,7 @@ public final class CinematicSession {
     }
 
     private Shot validatedView(Shot candidate, Scene view) {
+        if (view.animal() != null) return WildlifeShot.validate(geometry.forScene(view), view, candidate, viewport);
         if (viewport != null && view.kind() == Scene.Kind.PLAYER) {
             Shot composed = viewport.compose(candidate, subject, bearing);
             if (validDestination(composed, view)) return composed;
