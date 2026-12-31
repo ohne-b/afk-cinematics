@@ -37,6 +37,7 @@ public final class MovingGeometry implements Geometry {
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
     private double minimumArm = 3, zoomArm;
+    private boolean zoomLimited;
     private double worldFov = 180, bodyWidth = .8, bodyHeight = 1.3;
     private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
@@ -149,7 +150,7 @@ public final class MovingGeometry implements Geometry {
         double reach = Math.max(3, trackingDistance());
         // A narrower lens can crop even a centered shot. In that case recover on
         // a checked cut instead of easing through a sequence of cropped frames.
-        boolean zoom = tracking && previous != null && reach > minimumArm
+        boolean zoom = tracking && previous != null && !zoomLimited && reach > minimumArm
             && !fits(Pose.lookingAt(previous.pose.position(), previous.target), previous.target, 1);
         boolean recover = zoom || held && needsCaptureCut();
         held = false;
@@ -168,7 +169,10 @@ public final class MovingGeometry implements Geometry {
         }
         // The tracking point falls behind again after a reset. Leave twice the measured
         // lag while the lens keeps narrowing so a front view can settle in a single cut.
-        if (cut || reach < minimumArm) zoomArm = 0;
+        if (cut || reach < minimumArm) {
+            zoomArm = 0;
+            zoomLimited = false;
+        }
         if (zoom) zoomArm = Math.min(MAX_TRACKING_DISTANCE, reach + 2 * previous.target.distance(previous.origin));
         if (cut || tracking) minimumArm = reach;
         Vec point = course.offset(pose.position(), Math.max(minimumArm, zoomArm), tracking).add(origin);
@@ -249,6 +253,7 @@ public final class MovingGeometry implements Geometry {
             var goal = steering.steer(route, desired, carried, delta, elapsed);
             desired = goal.point();
             direct = goal.direct();
+            if (direct) zoomLimited = false;
         }
         Vec offset = desired.subtract(target);
         double distance = offset.length();
@@ -296,31 +301,64 @@ public final class MovingGeometry implements Geometry {
         if (!cropped && !route.inFront(carried, target)) return fallback;
         Vec arm = route.trailingArm(desired.subtract(origin));
         Vec body = route.lowerBody();
-        // A wall can pin the new eye in place as the lens keeps narrowing.
-        // Prefer spare room on this cut, then retry at the intended distance.
-        if (cropped && zoomArm > 0) {
-            double radius = Math.hypot(arm.x(), arm.z());
-            double reach = Math.min(MAX_TRACKING_DISTANCE, zoomArm * 1.35);
-            if (reach > radius) {
-                Vec wider = new Vec(0, arm.y(), -reach).rotateY(route.bearing());
-                Vec rear = clearRear(route, wider, body, true);
-                if (rear != null) return rear;
+        Vec rear = cropped && zoomArm > 0
+            ? zoomRear(route, arm, body, fallback)
+            : clearRear(route, arm, body, cropped);
+        if (rear == null) return fallback;
+        steering.recover(rear.subtract(origin));
+        return rear;
+    }
+
+    private Vec zoomRear(TravelRoute route, Vec arm, Vec body, Vec fallback) {
+        double radius = Math.hypot(arm.x(), arm.z());
+        double far = Math.max(radius, Math.min(MAX_TRACKING_DISTANCE, zoomArm * 1.35));
+        Vec wider = new Vec(0, arm.y(), -far).rotateY(route.bearing());
+        Vec roomy = clearRear(route, wider, body, true);
+        if (roomy != null) return roomy;
+
+        // A wall limits this zoom. Do not retry the whole cut as the lens narrows
+        // until the regular tracking arm is clear again.
+        zoomLimited = true;
+        Vec best = far > radius ? clearRear(route, arm, body, true) : null;
+        double near = radius;
+        if (best == null) {
+            far = radius;
+            near = fallback == null ? TravelRoute.MINIMUM_REACH
+                : Math.hypot(fallback.x() - origin.x(), fallback.z() - origin.z());
+        }
+        // Keep the eye height and find the longest clear arm between the two
+        // bounds. Every retained point has its own clearance and sightline checks.
+        for (int i = 0; i < 6 && far - near > .05; i++) {
+            double length = (near + far) * .5;
+            Vec offset = new Vec(0, arm.y(), -length).rotateY(route.bearing());
+            Vec eye = clearRear(route, offset, body, true);
+            if (eye == null) far = length;
+            else {
+                near = length;
+                // A longer arm at a different angle can still lose a corner of the body.
+                Vec current = best == null ? fallback : best;
+                if (current == null || fitsCentered(eye) || !fitsCentered(current)) best = eye;
             }
         }
-        Vec rear = clearRear(route, arm, body, cropped);
-        return rear == null ? fallback : rear;
+        return best;
+    }
+
+    private boolean fitsCentered(Vec eye) {
+        return fits(Pose.lookingAt(eye, target), target, 1);
     }
 
     private Vec clearRear(TravelRoute route, Vec arm, Vec body, boolean cropped) {
+        Vec partial = null;
         for (int angle : REAR_ANGLES) {
             if (angle != 0 && !cropped) break;
             Vec rear = origin.add(arm.rotateY(angle));
-            if (!route.usable(rear, .15) || !route.bodyVisible(rear, body)
-                || !fits(Pose.lookingAt(rear, target), target, 1)) continue;
-            steering.recover(rear.subtract(origin));
-            return rear;
+            if (!route.usable(rear, .15) || !route.bodyVisible(rear, body)) continue;
+            if (fitsCentered(rear)) return rear;
+            // Even when the padded envelope cannot fit, keep a checked lower
+            // bound for the next probe instead of treating it as a wall.
+            if (cropped && zoomArm > 0 && partial == null) partial = rear;
         }
-        return null;
+        return partial;
     }
 
     public void worldLens(double value) {

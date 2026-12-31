@@ -7,6 +7,7 @@ import dev.ohneb.afkcinematics.core.Vec;
 /** World-space constraints for a single render frame. The target is always the live rider. */
 record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bearing,
                    Scene.Kind activity, boolean frontViews) {
+    static final double MINIMUM_REACH = .8;
     private static final int[] RECOVERY_ANGLES = {0, 180, 90, -90};
     private static final double[] LIFTS = {0, .75, 1.5, 3, 4.5, 6};
 
@@ -107,7 +108,7 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
     private Vec nearby(Vec direction, double maximum, double margin) {
         Vec far = target.add(direction.scale(maximum));
         if (usable(far, margin)) return far;
-        double minimum = Math.min(.8, maximum);
+        double minimum = Math.min(MINIMUM_REACH, maximum);
         Vec near = target.add(direction.scale(minimum));
         if (!usable(near, margin)) {
             for (int side : RECOVERY_ANGLES) {

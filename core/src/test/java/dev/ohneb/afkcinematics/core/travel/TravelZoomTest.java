@@ -67,46 +67,67 @@ class TravelZoomTest {
         }
     }
 
-    @Test void aZoomInACornerFindsTheOpenSideBeforeCroppingThePlayer() {
+    @Test void aCornerZoomUsesTheAvailableReachBetweenTheWalls() {
+        for (double left : new double[]{10, 9.5, 9, 8.5, 8, 7.25, 5.75}) {
+            for (boolean gradual : new boolean[]{false, true}) zoomInCorner(left, gradual, true);
+        }
+    }
+
+    @Test void aCornerTooSmallForTheWholeBodyDoesNotForceACutEveryFrame() {
+        for (boolean gradual : new boolean[]{false, true}) zoomInCorner(5, gradual, false);
+    }
+
+    private static void zoomInCorner(double left, boolean gradual, boolean roomForPlayer) {
         var corner = new Geometry() {
+            int queries;
             private boolean inside(Vec p, double margin) {
-                // The left side fits the planned reach, but not the full zoom reserve.
-                return p.x() > -10 + margin && p.x() < 5 - margin
+                return p.x() > -left + margin && p.x() < 5 - margin
                     && p.z() > -4 + margin && p.y() > -1.17 + margin;
             }
             public boolean clear(Vec from, Vec to, double margin) {
+                queries++;
                 return inside(from, .25 + margin) && inside(to, .25 + margin);
             }
             public boolean visible(Vec from, Vec to, double margin) {
+                queries++;
                 return inside(from, margin) && inside(to, margin);
             }
         };
-        for (boolean gradual : new boolean[]{false, true}) {
-            var rig = escort(corner);
-            var session = longEscort(rig);
-            Pose previous = null;
-            for (int tick = 0; tick < 219; tick++) {
-                long now = tick * 50_000_000L;
-                double fov = gradual ? 70 - Math.clamp(tick - 20, 0, 40) : tick < 20 ? 70 : 30;
-                session.viewport(fov * .85, ASPECT, true, .36, 1.26);
-                session.tick(now);
-                assertTrue(rig.follow(Vec.ZERO, now, false, true));
-                Pose local = session.frame(now);
-                rig.style(session.type());
-                int cuts = rig.cuts();
-                Pose view = rig.apply(local, session.focus(), session.take(), false);
-                rig.worldLens(fov);
-                assertNotNull(view);
-                Vec from = cuts == rig.cuts() ? previous.position() : view.position();
-                assertTrue(corner.clear(from, view.position()));
-                assertTrue(corner.visible(view.position(), Vec.ZERO));
-                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1));
-                assertEquals(1, session.take());
+        var rig = escort(corner);
+        var session = longEscort(rig);
+        Pose previous = null;
+        int work = 0;
+        for (int tick = 0; tick < 219; tick++) {
+            long now = tick * 50_000_000L;
+            double fov = gradual ? 70 - Math.clamp(tick - 20, 0, 40) : tick < 20 ? 70 : 30;
+            session.viewport(fov * .85, ASPECT, true, .36, 1.26);
+            session.tick(now);
+            assertTrue(rig.follow(Vec.ZERO, now, false, true));
+            Pose local = session.frame(now);
+            rig.style(session.type());
+            int cuts = rig.cuts();
+            corner.queries = 0;
+            Pose view = rig.apply(local, session.focus(), session.take(), false);
+            work += corner.queries;
+            rig.worldLens(fov);
+            assertNotNull(view);
+            Vec from = cuts == rig.cuts() ? previous.position() : view.position();
+            assertTrue(corner.clear(from, view.position()));
+            assertTrue(corner.visible(view.position(), Vec.ZERO));
+            if (roomForPlayer) {
+                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1),
+                    "Cropped at tick " + tick + " with left wall at " + -left);
                 if (fov == 30) assertTrue(view.position().x() < 0);
-                previous = view;
             }
-            assertEquals(2, rig.cuts());
+            if (fov == 30 && left >= 8.5) {
+                Pose centered = Pose.lookingAt(view.position(), Vec.ZERO);
+                assertTrue(rig.projection().fits(centered, Vec.ZERO, .6, 1.26, .92));
+            }
+            assertEquals(1, session.take());
+            previous = view;
         }
+        assertEquals(2, rig.cuts());
+        assertTrue(work < 3_500, "Repeated geometry searches in a stationary corner");
     }
 
     @Test void aLaunchKeepsTheGliderInShotWhileTheExpiredPanTracksThroughAZoomAndTurn() {
