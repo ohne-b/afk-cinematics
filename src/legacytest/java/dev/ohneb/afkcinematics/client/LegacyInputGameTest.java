@@ -45,6 +45,7 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             context.waitTicks(20);
+            mappedToggle(context);
             mouseToggle(context);
             start(context);
             context.runOnClient(client -> client.options.touchscreen().set(true));
@@ -80,6 +81,30 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void mappedToggle(ClientGameTestContext context) {
+        start(context);
+        context.runOnClient(client -> {
+            var crouch = client.options.keyShift;
+            var previous = ((KeyMappingAccess)crouch).afkCinematics$key();
+            boolean toggle = client.options.toggleCrouch().get();
+            try {
+                client.options.toggleCrouch().set(true);
+                crouch.setKey(((KeyMappingAccess)client.options.keyDrop).afkCinematics$key());
+                KeyMapping.resetMapping();
+                crouch.setDown(true);
+                require(!AfkCinematics.ownsCamera() && !crouch.isDown(), "Shared Drop did not suppress the toggle");
+                crouch.setDown(false);
+                crouch.setDown(true);
+                require(crouch.isDown(), "Legacy toggle release did not restore controller input");
+            } finally {
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(toggle);
+                crouch.setKey(previous);
+                KeyMapping.resetMapping();
+            }
+        });
     }
 
     private static void mouseToggle(ClientGameTestContext context) {

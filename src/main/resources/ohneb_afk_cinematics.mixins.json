@@ -33,7 +33,8 @@
     "input.KeyMappingMixin",
     "input.KeyboardMixin",
     "input.MouseMixin",
-    "input.PassengerTurnMixin"
+    "input.PassengerTurnMixin",
+    "input.ToggleKeyMappingMixin"
   ],
   "injectors": {"defaultRequire": 1}
 }

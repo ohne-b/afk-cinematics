@@ -60,6 +60,8 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             mappedDrops(context);
+            mappedToggle(context);
+            restoreSharedSprint(context);
             chatToggles(context);
             start(context);
             mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
@@ -460,6 +462,67 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             require(client.options.keyDrop.isDown() && client.options.keyDrop.consumeClick(), "A fresh mapped Drop was suppressed");
             KeyMapping.set(drop, false);
         });
+    }
+
+    private static void mappedToggle(ClientGameTestContext context) {
+        start(context);
+        context.runOnClient(client -> {
+            var use = client.options.keyUse;
+            boolean previous = client.options.toggleUse().get();
+            try {
+                client.options.toggleUse().set(true);
+                use.setDown(true);
+                require(!AfkCinematics.ownsCamera() && !use.isDown(), "Toggle Use escaped controller wake");
+                KeyMapping.resetToggleKeys();
+                use.setDown(true);
+                require(!use.isDown(), "Resetting toggles released the held controller button");
+                use.setDown(false);
+                use.setDown(true);
+                require(use.isDown(), "Toggle Use ignored a new press after the controller release");
+                use.setDown(false);
+                require(use.isDown(), "An ordinary release unlatched Toggle Use");
+            } finally {
+                KeyMapping.resetToggleKeys();
+                client.options.toggleUse().set(previous);
+            }
+        });
+    }
+
+    private static void restoreSharedSprint(ClientGameTestContext context) {
+        var oldKey = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keySprint).afkCinematics$key());
+        boolean oldSprint = context.computeOnClient(client -> client.options.toggleSprint().get());
+        boolean oldChat = context.computeOnClient(client -> AfkCinematics.config().keepChat);
+        try {
+            context.runOnClient(client -> {
+                AfkCinematics.config().keepChat = true;
+                client.options.toggleSprint().set(true);
+                client.options.keySprint.setKey(keyboardKey(InputConstants.KEY_Q));
+                KeyMapping.resetMapping();
+                client.options.keySprint.setDown(true);
+                client.options.keySprint.setDown(false);
+                require(client.options.keySprint.isDown(), "Sprint did not latch before AFK");
+            });
+            start(context);
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> {
+                require(AfkCinematics.screen() == null && AfkCinematics.showing(), "Restoring Sprint woke the camera");
+                require(client.options.keySprint.isDown(), "A shared Drop binding swallowed Sprint restoration");
+                require(!client.options.keyDrop.isDown() && !client.options.keyDrop.consumeClick(),
+                    "Restoring Sprint activated Drop");
+            });
+        } finally {
+            context.runOnClient(client -> {
+                if (AfkCinematics.screen() instanceof ChatScreen) AfkCinematics.showScreen(null);
+                AfkCinematics.stop();
+                KeyMapping.resetToggleKeys();
+                client.options.toggleSprint().set(oldSprint);
+                client.options.keySprint.setKey(oldKey);
+                KeyMapping.resetMapping();
+                AfkCinematics.config().keepChat = oldChat;
+            });
+        }
     }
 
     private static void chatToggles(ClientGameTestContext context) {

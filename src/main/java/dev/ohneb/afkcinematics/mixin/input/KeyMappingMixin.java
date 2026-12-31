@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.ToggleKeyMapping;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,8 +13,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(KeyMapping.class)
 public abstract class KeyMappingMixin {
-    // Resets synthesize setDown(false) even when a controller button remains held.
-    @WrapMethod(method = {"releaseAll", "setAll", "resetToggleKeys"})
+    // Screen changes synthesize releases and restore toggles without controller input.
+    //? if >=1.21.9 {
+    @WrapMethod(method = {"releaseAll", "setAll", "resetToggleKeys", "restoreToggleStatesOnScreenClosed"})
+    //?} else {
+    /*@WrapMethod(method = {"releaseAll", "setAll", "resetToggleKeys"})
+    *///?}
     private static void afkCinematics$restoreBindings(Operation<Void> original) {
         CinematicInput.restoreBindings(() -> original.call());
     }
@@ -24,8 +29,9 @@ public abstract class KeyMappingMixin {
     }
 
     @Inject(method = "setDown", at = @At("HEAD"), cancellable = true)
-    private void afkCinematics$restoredKey(boolean down, CallbackInfo ci) {
-        if (CinematicInput.blockMappedBinding((KeyMapping)(Object)this, down)) ci.cancel();
+    private void afkCinematics$binding(boolean down, CallbackInfo ci) {
+        var binding = (KeyMapping)(Object)this;
+        if (!(binding instanceof ToggleKeyMapping) && CinematicInput.blockMappedBinding(binding, down)) ci.cancel();
     }
 
     @Inject(method = "click", at = @At("HEAD"), cancellable = true)
