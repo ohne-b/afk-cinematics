@@ -121,6 +121,46 @@ class ConfigTest {
         assertTrue(Files.isDirectory(path));
     }
 
+    @Test void incompleteDraftsCannotReplaceWorkingSettings() throws Exception {
+        var path = directory.resolve("settings.json");
+        var store = new ConfigStore(path);
+        assertTrue(store.save());
+        var original = Files.readString(path);
+        var draft = store.config().copy();
+        draft.music = true;
+        draft.pace = null;
+        assertFalse(store.save(draft));
+        draft.pace = CinematicConfig.Pace.QUICK;
+        draft.shots = null;
+        assertFalse(store.save(draft));
+        assertFalse(store.save(null));
+        assertFalse(store.error().isEmpty());
+        assertEquals(original, Files.readString(path));
+        assertFalse(store.config().music);
+        assertEquals(CinematicConfig.Pace.RELAXED, store.config().pace);
+
+        draft.shots = EnumSet.of(Shot.Type.PAN);
+        var liveShots = store.config().shots;
+        store.config().shots = null;
+        assertFalse(store.save(draft));
+        assertEquals(original, Files.readString(path));
+        store.config().shots = liveShots;
+        assertTrue(store.save(draft));
+        assertTrue(store.error().isEmpty());
+        assertTrue(store.config().music);
+    }
+
+    @Test void brokenCatalogsDoNotExpandAnExplicitShotSelection() throws Exception {
+        var path = directory.resolve("settings.json");
+        for (String catalog : new String[]{"[]", "[\"arc\"]", "[\"pan\",null]", "[\"pan\",{}]"}) {
+            Files.writeString(path, "{\"shots\":[\"pan\"],\"knownShots\":" + catalog + "}");
+            var store = new ConfigStore(path);
+            assertEquals(EnumSet.of(Shot.Type.PAN), store.config().shots, catalog);
+            assertTrue(store.save());
+            assertEquals(store.config().shots, new ConfigStore(path).config().shots, catalog);
+        }
+    }
+
     @Test void shotOptionsPersistAndNewShotsAreEnabled() throws Exception {
         Path path = directory.resolve("settings.json");
         Files.writeString(path, "{\"music\":true,\"shots\":[\"pan\",null,\"future_shot\",\"crane\"],\"pace\":\"long\"}");

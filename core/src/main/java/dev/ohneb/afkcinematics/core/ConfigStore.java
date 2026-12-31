@@ -112,9 +112,14 @@ public final class ConfigStore {
 
     private EnumSet<Shot.Type> shots() {
         var selected = types("shots");
-        // Only a saved catalog tells us which shots were unavailable in the previous version.
-        if (!selected.isEmpty() && document.get("knownShots") instanceof JsonArray)
-            selected.addAll(EnumSet.complementOf(types("knownShots")));
+        if (selected.isEmpty() || !(document.get("knownShots") instanceof JsonArray catalog)) return selected;
+        // A broken catalog cannot distinguish newly available shots from disabled ones.
+        for (var item : catalog) {
+            String name = string(item);
+            if (name == null || name.isBlank()) return selected;
+        }
+        var known = types("knownShots");
+        if (known.containsAll(selected)) selected.addAll(EnumSet.complementOf(known));
         return selected;
     }
 
@@ -171,6 +176,11 @@ public final class ConfigStore {
     /** Publish the persisted snapshot in place, keeping active sessions bound to the same config. */
     public boolean save(CinematicConfig draft) {
         if (!readable()) return false;
+        if (draft == null || draft.shots == null || config.shots == null || draft.motion == null
+            || draft.subject == null || draft.pace == null || draft.transition == null || draft.soundtrack == null) {
+            error = "Incomplete settings.";
+            return false;
+        }
         if (draft.customMusic == null || draft.customMusic.length() > CinematicConfig.MAX_CUSTOM_MUSIC_LENGTH) {
             error = "Invalid custom sound event.";
             return false;
