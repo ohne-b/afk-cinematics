@@ -1,5 +1,7 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
 
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 
 /** Smooth travel velocity for framing and short predictions, independent of the player's look. */

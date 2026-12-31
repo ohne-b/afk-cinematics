@@ -1,4 +1,6 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** Keeps a clear route between frames and eases the camera arm around corners. */
 final class TravelSteering {

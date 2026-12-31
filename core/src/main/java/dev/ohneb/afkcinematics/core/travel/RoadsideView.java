@@ -1,4 +1,7 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** A planted camera with a damped head and a fixed world position. */
 final class RoadsideView {

@@ -1,4 +1,8 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Geometry;
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** World-space constraints for a single render frame. The target is always the live rider. */
 record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bearing,

@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.travel.MovingGeometry;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

@@ -1,4 +1,6 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** A damped tracking point shared by the camera and its aim. */
 final class FollowMotion {

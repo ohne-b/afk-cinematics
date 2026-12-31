@@ -14,7 +14,7 @@ public record Projection(double horizontal, double vertical) {
 
     // A centered view must fit the body even at an oblique angle. Bound its vertical
     // projection by the enclosing sphere and its lateral span by the horizontal diagonal.
-    double trackingDistance(double width, double height) {
+    public double trackingDistance(double width, double height) {
         double span = Math.sqrt(2) * width;
         double radius = Math.hypot(span, height);
         double across = radius + span / horizontal;
@@ -53,7 +53,7 @@ public record Projection(double horizontal, double vertical) {
         return normal.dot(offset) > extent;
     }
 
-    Vec frame(Vec camera, Vec subject, Vec aim, double width, double height) {
+    public Vec frame(Vec camera, Vec subject, Vec aim, double width, double height) {
         Vec offset = subject.subtract(camera);
         double reach = offset.length();
         double radius = Math.hypot(width, height);

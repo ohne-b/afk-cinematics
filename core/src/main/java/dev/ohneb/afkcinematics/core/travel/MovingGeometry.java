@@ -1,5 +1,11 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
 
+import dev.ohneb.afkcinematics.core.Geometry;
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 
 /** Plans in subject coordinates and commits only validated world-space views. */
@@ -242,9 +248,9 @@ public final class MovingGeometry implements Geometry {
         bodyHeight = Math.max(1, height);
     }
 
-    Projection projection() { return projection; }
+    public Projection projection() { return projection; }
 
-    double trackingDistance() {
+    public double trackingDistance() {
         // Allow for the rider moving ahead of the damped tracking point.
         double lag = switch (activity) {
             case FLIGHT -> 3.5;
@@ -271,7 +277,7 @@ public final class MovingGeometry implements Geometry {
         return view;
     }
 
-    boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
+    public boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
 
     private boolean windowAt(Vec point) {
         if (!activity.travel() || lead.speed() > 9 || !route(null).usable(point, .15)) return false;

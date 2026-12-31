@@ -1,4 +1,6 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** Damped heading and boom length. Only an explicit cut can snap to a new course. */
 final class CameraCourse {
