@@ -98,6 +98,8 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
                 crouch.setDown(false);
                 crouch.setDown(true);
                 require(crouch.isDown(), "Legacy toggle release did not restore controller input");
+                crouch.setDown(false);
+                require(crouch.isDown(), "Releasing the controller cleared a latched toggle");
             } finally {
                 KeyMapping.resetToggleKeys();
                 client.options.toggleCrouch().set(toggle);
