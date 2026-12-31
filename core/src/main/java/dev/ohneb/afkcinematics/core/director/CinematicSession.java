@@ -20,6 +20,7 @@ public final class CinematicSession {
     private record ReleasedCast(Vec focus, long started) { }
 
     private final Geometry geometry;
+    private final ShotValidation validation;
     private final Vec subject;
     private final Pose entry;
     private final double bearing;
@@ -60,6 +61,7 @@ public final class CinematicSession {
         this.bearing = bearing;
         this.config = config;
         this.geometry = geometry;
+        validation = new ShotValidation(geometry, subject, bearing);
         this.activity = activity;
         this.fishingTarget = bobber;
         this.random = random;
@@ -111,7 +113,7 @@ public final class CinematicSession {
                 if (fading && !fade.prepare(time)) return continueShot(time, null);
                 return commit(new ShotPlanner.Plan(adjusted, scene), time, fading) ? current : end();
             }
-            framed = validatedView(shot, scene);
+            framed = validation.destination(shot, scene, viewport, fishingTarget);
             if (framed == null) return end();
             recompose = false;
         }
@@ -178,7 +180,7 @@ public final class CinematicSession {
             if (!FishingFraming.fitsLocal(candidate, subject, fishingTarget, fishingLens()))
                 return recoverFishing(candidate.type(), time, fading);
         }
-        Shot destination = validatedView(candidate, plan.scene());
+        Shot destination = validation.destination(candidate, plan.scene(), viewport, fishingTarget);
         return destination != null && begin(plan, destination, time, fading);
     }
 
@@ -240,35 +242,10 @@ public final class CinematicSession {
         return currentFocus;
     }
 
-    private boolean validDestination(Shot destination, Scene view) {
-        if (view.kind() == Scene.Kind.SLEEP) return SleepSearch.valid(geometry, view, destination, bearing);
-        Geometry environment = geometry.forScene(view);
-        Vec start = destination.start();
-        if (view.kind() == Scene.Kind.PLAYER) return PlayerFraming.clear(environment, destination, subject);
-        if (view.scenery()) return environment.valid(destination, start);
-        if (view.kind() == Scene.Kind.FISHING)
-            return fishingTarget != null && environment.valid(destination, start, subject, fishingTarget);
-        return environment.valid(destination, start, subject);
-    }
-
     private boolean valid(Pose pose, Vec focus, Vec previous, Scene view, Shot.Type type) {
         // MovingGeometry validates the final transformed view, including held captures.
-        if (adaptiveTravel()) return Scene.inRange(pose.position(), subject);
-        Geometry environment = geometry.forScene(view);
-        if (view.kind() == Scene.Kind.SLEEP) {
-            Vec offset = SleepSearch.bodyOffset(bearing);
-            if (!geometry.available(view, pose.position()) || !environment.visible(pose.position(), subject.add(offset))
-                || !environment.visible(pose.position(), subject.subtract(offset))) return false;
-        }
         Vec eye = pose.position();
-        if (!Scene.inRange(eye, subject) || !environment.clear(previous, eye) || !environment.visible(eye, focus))
-            return false;
-        if (view.kind() == Scene.Kind.PLAYER) {
-            for (Vec target : environment.playerTargets(subject, type == Shot.Type.PORTRAIT))
-                if (!target.equals(focus) && !environment.visible(eye, target)) return false;
-            return true;
-        }
-        return view.scenery() || focus.equals(subject) || environment.visible(eye, subject);
+        return Scene.inRange(eye, subject) && (adaptiveTravel() || validation.clearFrame(view, type, previous, eye, focus));
     }
 
     private boolean adaptiveTravel() {
@@ -291,18 +268,6 @@ public final class CinematicSession {
             if (scene != null && scene.kind() == Scene.Kind.PLAYER && !next.equals(viewport)) recompose = true;
             viewport = next;
         }
-    }
-
-    private Shot validatedView(Shot candidate, Scene view) {
-        if (view.animal() != null) return WildlifeShot.validate(geometry.forScene(view), view, candidate, viewport);
-        if (viewport != null && view.kind() == Scene.Kind.PLAYER) {
-            Shot composed = viewport.compose(candidate, subject, bearing);
-            if (composed == null) return null;
-            if (validDestination(composed, view)) return composed;
-            // Keep a clear centered take when a neighboring block obstructs only the extra look room.
-            if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
-        }
-        return validDestination(candidate, view) ? candidate : null;
     }
 
     private Shot aimAtHook(Shot candidate, Scene view) {
