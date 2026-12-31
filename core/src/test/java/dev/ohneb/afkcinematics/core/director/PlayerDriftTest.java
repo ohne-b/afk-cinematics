@@ -118,6 +118,32 @@ class PlayerDriftTest {
         assertEquals(1, session.take());
     }
 
+    @Test void resizeFadeKeepsFollowingTheBodyUntilTheCoveredCut() {
+        var water = new Water();
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.PORTRAIT);
+        config.transition = CinematicConfig.Transition.FADE;
+        var session = new CinematicSession(ANCHOR, new Pose(ANCHOR, 0, 0), 0, config, water, new Random(2));
+        session.viewport(70, WIDE, true, .36, 1.26);
+        session.tick(0);
+        assertNotNull(session.frame(0));
+        water.live = ANCHOR.add(new Vec(0, -1, 0));
+        Pose before = session.frame(TICK);
+        session.viewport(30, .5, true, .36, 1.26);
+        for (int tick = 2; tick <= 8; tick++) {
+            Pose outgoing = session.frame(tick * TICK);
+            assertNotNull(outgoing);
+            assertEquals(1, session.take());
+            assertEquals(before.pitch(), outgoing.pitch(), 1);
+            before = outgoing;
+        }
+        assertEquals(1, session.fadeOpacity());
+        session.coveredFrame();
+        assertFramed(Projection.perspective(30, .5, true), session.frame(9 * TICK), water.live);
+        assertEquals(2, session.take());
+        assertEquals(1, session.fadeOpacity());
+    }
+
     @Test void aHeldFrameRequiresAVisibleBodyWithoutMovingTheCamera() {
         var water = new Water();
         var session = prepare(water, Shot.Type.PORTRAIT, 30, .5, 2);

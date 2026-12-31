@@ -33,7 +33,8 @@ public final class CinematicSession {
     private Scene.Kind activity;
     private Vec fishingTarget;
     private ReleasedCast releasedCast;
-    private PlayerFraming viewport;
+    // A corrective fade keeps rendering the previous composition until the covered cut.
+    private PlayerFraming viewport, framedFor;
     private WildlifeShot wildlife;
 
     private ShotPlanner pending;
@@ -45,7 +46,7 @@ public final class CinematicSession {
     private Pose current;
     private Vec currentFocus;
     private int take;
-    private boolean recompose, ended;
+    private boolean ended;
 
     public CinematicSession(Vec subject, Pose entry, double bearing, CinematicConfig config, Geometry geometry, Random random) {
         this(subject, entry, bearing, config, geometry, random, Scene.Kind.PLAYER);
@@ -127,7 +128,7 @@ public final class CinematicSession {
             }
             fade.cancel(time);
         }
-        if (recompose) {
+        if (scene != null && scene.kind() == Scene.Kind.PLAYER && viewport != null && !viewport.equals(framedFor)) {
             Shot adjusted = viewport.fitDistance(shot, subject);
             if (adjusted == null) return end();
             if (adjusted != shot) {
@@ -136,7 +137,7 @@ public final class CinematicSession {
             }
             framed = validation.destination(shot, scene, viewport, fishingTarget);
             if (framed == null) return end();
-            recompose = false;
+            framedFor = viewport;
         }
         Pose fishingPose = null;
         if (fishingView()) {
@@ -199,7 +200,7 @@ public final class CinematicSession {
     }
 
     private boolean begin(ShotPlanner.Plan plan, Shot destination, long time, boolean fading) {
-        Shot opening = liveView(destination, plan.scene());
+        Shot opening = liveView(destination, plan.scene(), viewport);
         Pose next = opening.sample(0);
         Vec focus = opening.focus(0);
         if (!valid(next, focus, next.position(), plan.scene(), destination.type())) return false;
@@ -207,7 +208,7 @@ public final class CinematicSession {
         shot = plan.shot();
         scene = plan.scene();
         framed = destination;
-        recompose = false;
+        framedFor = viewport;
         wildlife = scene.animal() == null ? null : new WildlifeShot(destination, time);
         history.departing(current);
         history.add(scene, opening);
@@ -224,14 +225,14 @@ public final class CinematicSession {
         return true;
     }
 
-    private Shot liveView(Shot composed, Scene view) {
-        return view.kind() == Scene.Kind.PLAYER && viewport != null
-            ? validation.playerFrame(composed, viewport) : composed;
+    private Shot liveView(Shot composed, Scene view, PlayerFraming framing) {
+        return view.kind() == Scene.Kind.PLAYER && framing != null
+            ? validation.playerFrame(composed, framing) : composed;
     }
 
     private Pose continueShot(long time, Pose fishingPose) {
         double seconds = (time - shotStarted) / 1e9;
-        Shot view = recompose ? framed : liveView(framed, scene);
+        Shot view = liveView(framed, scene, framedFor);
         Pose next = fishingPose == null ? view.sample(seconds) : fishingPose;
         Vec focus = view.focus(seconds);
         if (wildlife != null) {
@@ -286,9 +287,7 @@ public final class CinematicSession {
             moving.viewport(fov, aspect, bars, width, height);
         } else {
             var lens = Projection.perspective(fov, Math.max(.1, aspect), bars);
-            var next = new PlayerFraming(lens, Math.max(.3, width), Math.max(1, height));
-            if (scene != null && scene.kind() == Scene.Kind.PLAYER && !next.equals(viewport)) recompose = true;
-            viewport = next;
+            viewport = new PlayerFraming(lens, Math.max(.3, width), Math.max(1, height));
         }
     }
 
