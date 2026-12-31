@@ -199,6 +199,43 @@ class FishingResizeTest {
         assertEquals(2, session.take());
     }
 
+    @Test void theThirdFishingStyleCanSatisfyNextWithoutASecondCut() {
+        for (boolean manual : new boolean[]{true, false}) {
+            for (int seed : new int[]{1, 4}) {
+                var bank = new Shore() {
+                    @Override public boolean clear(Vec from, Vec to, double margin) {
+                        boolean narrow = Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < 8;
+                        return narrow && (seed == 1 ? Math.min(from.z(), to.z()) - margin > -3
+                            : Math.max(from.z(), to.z()) + margin < 9);
+                    }
+                };
+                var moving = new MovingGeometry(bank, PLAYER, 0);
+                moving.framing(Scene.Kind.FISHING, true);
+                if (manual) moving.course(0);
+                var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0,
+                    new CinematicConfig(), moving, new Random(seed), Scene.Kind.FISHING, FLOAT);
+                session.viewport(70, WIDE, true, .6, 1.3);
+                for (int tick = 0; tick <= 2; tick++) session.tick(tick * TICK);
+                Pose first = session.frame(2 * TICK);
+                assertEquals(Shot.Type.ANGLER, session.type());
+                moving.style(session.type());
+                assertNotNull(moving.apply(first, session.focus(), session.take(), false, FLOAT));
+                session.nextShot();
+                session.viewport(70, NARROW, true, .6, 1.3);
+                for (int tick = 2; tick <= 12; tick++) {
+                    long now = tick * TICK + 1;
+                    if (tick > 2) session.tick(now);
+                    assertTrue(moving.follow(PLAYER, now, false, true));
+                    Pose local = session.frame(now);
+                    moving.style(session.type());
+                    assertFramed(moving.apply(local, session.focus(), session.take(), false, FLOAT), NARROW, FLOAT);
+                    assertEquals(seed == 1 ? Shot.Type.FLOAT : Shot.Type.CAST_LINE, session.type());
+                    assertEquals(2, session.take());
+                }
+            }
+        }
+    }
+
     @Test void anOrdinaryResizeChecksAtMostTwoCompleteCurves() {
         var bank = new Shore() {
             int paths;

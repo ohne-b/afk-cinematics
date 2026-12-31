@@ -99,16 +99,15 @@ final class FishingSearch {
             var plan = checked(shot, geometry);
             if (plan != null) return plan;
         }
-        // A wall can block both mirrors. On a resize, try other angles of the
-        // same shot before switching styles. During Next, keep the outgoing
-        // correction available before trying the remaining requested angles.
-        List<Shot.Type> remaining;
-        if (outgoing == null) {
-            remaining = new ArrayList<>(types);
-            remaining.remove(preferred);
-            remaining.addFirst(preferred);
-        } else {
-            remaining = outgoing == preferred ? List.of(preferred) : List.of(outgoing, preferred);
+        // A wall can block both mirrors. Preserve the outgoing correction
+        // during Next, then try the rest of the requested angles. A different
+        // enabled style may be the only one with room for this viewport.
+        var remaining = new ArrayList<>(types);
+        remaining.remove(preferred);
+        remaining.addFirst(preferred);
+        if (outgoing != null && outgoing != preferred) {
+            remaining.remove(outgoing);
+            remaining.addFirst(outgoing);
         }
         // Reject blocked endpoints before spending either full curve check.
         int paths = 0;

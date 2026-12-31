@@ -206,9 +206,11 @@ public final class CinematicSession {
         boolean requested = advance == Advance.NEXT;
         Shot.Type preferred = requested ? search.preferredType() : shot.type();
         if (next != null) preferred = next.shot().type();
-        var replacement = search.recover(preferred, requested ? shot.type() : null, geometry, lens, spent);
+        Shot.Type outgoing = shot.type();
+        var replacement = search.recover(preferred, requested ? outgoing : null, geometry, lens, spent);
         if (replacement == null || !begin(replacement, replacement.shot(), time, fading)) return end();
-        if (requested && replacement.shot().type() != preferred) nextShot();
+        // Requeue only an outgoing correction. Any new style satisfies Next.
+        if (requested && preferred != outgoing && shot.type() == outgoing) nextShot();
         return current;
     }
 
