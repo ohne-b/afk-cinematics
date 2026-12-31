@@ -372,9 +372,13 @@ public final class CinematicSession {
 
     /** An approaching framing boundary consumes an already prepared successor instead of discarding it. */
     public void handoffSoon(long now) {
-        if (shot == null || capturing() || advance != Advance.SCHEDULED || !update(now)) return;
+        if (advance != Advance.SCHEDULED && advance != Advance.EARLY) return;
+        if (shot == null || capturing() || !update(now)) return;
         advance = Advance.EARLY;
-        handoff = Math.min(handoff, clock.now() + EARLY_CUT);
+        // A rider can outpace an already scheduled pan. Use the prepared take
+        // before spending a separate cut on recovery, still honoring fade cover.
+        boolean urgent = geometry instanceof MovingGeometry rig && rig.riderEscaping();
+        handoff = Math.min(handoff, clock.now() + (urgent ? 0 : EARLY_CUT));
     }
 
     public void beginCapture(long now) {

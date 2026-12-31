@@ -15,6 +15,46 @@ import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlantedTravelTest {
+    @Test void aLaunchUsesThePreparedTakeBeforeThePanLosesTheRider() {
+        for (var transition : CinematicConfig.Transition.values()) {
+            var config = new CinematicConfig();
+            config.transition = transition;
+            config.shots = EnumSet.of(Shot.Type.PASS_BY);
+            var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);
+            rig.framing(Scene.Kind.FLIGHT, true);
+            rig.course(0);
+            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0,
+                config, rig, new Random(3), Scene.Kind.FLIGHT);
+            session.viewport(70 * .85, .5, true, .36, .42);
+            boolean covered = false;
+            for (int tick = 0; tick <= 20; tick++) {
+                long now = tick * 50_000_000L;
+                session.tick(now);
+                Vec rider = new Vec(0, 0, tick * 1.75);
+                assertTrue(rig.follow(rider, now, false, false));
+                if (session.showing() && rig.needsReframe(Scene.Kind.FLIGHT)) session.handoffSoon(now);
+                int previous = session.take();
+                Pose local = session.frame(now);
+                rig.style(session.type());
+                Pose view = rig.apply(local, session.focus(), session.take(), false);
+                assertNotNull(view);
+                assertTrue(rig.projection().fits(view, rider, .6, 1, 1));
+                if (transition == CinematicConfig.Transition.CUT) {
+                    assertEquals(session.take(), rig.cuts(), "The camera cut twice for one handoff");
+                } else {
+                    if (previous == 1 && session.take() == 2) {
+                        assertTrue(covered, "The outgoing frame was still visible");
+                        assertEquals(1, session.fadeOpacity());
+                    }
+                    covered = session.fadeOpacity() == 1;
+                    if (covered) session.coveredFrame();
+                }
+            }
+            assertEquals(2, session.take());
+            assertEquals(0, session.fadeOpacity());
+        }
+    }
+
     @Test void narrowPansHoldSteadyAcrossMotionSettingsAndWorldBearings() {
         for (var motion : CinematicConfig.Motion.values()) {
             for (var type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {

@@ -110,8 +110,20 @@ public final class MovingGeometry implements Geometry {
     public void style(Shot.Type type) { style = type; }
 
     public boolean needsReframe(Scene.Kind kind) {
-        if (style != null && style.fixedTravel()) return roadsideFinished || roadsideLeaving;
+        if (style != null && style.fixedTravel()) return roadsideFinished || roadsideLeaving || riderEscaping();
         return kind.travel() && course.reversal();
+    }
+
+    /** A fast launch can consume the whole pan before the usual early handoff. */
+    public boolean riderEscaping() {
+        return roadside != null && !roadsideFinished && tooFastToPan() && !fits(previous.pose, target, .92);
+    }
+
+    private boolean tooFastToPan() {
+        // The filtered velocity takes time to catch a launch. Check the horizontal
+        // tracking lag too, leaving some room for ordinary changes in stride.
+        double lag = Math.hypot(target.x() - origin.x(), target.z() - origin.z());
+        return lead.speed() > MAX_PLANTED_SPEED || lag > MAX_PLANTED_SPEED * FollowMotion.lag(activity.walking()) * 1.25;
     }
 
     public Pose local(Pose pose) {
@@ -342,7 +354,7 @@ public final class MovingGeometry implements Geometry {
         if (roadside == null && !windowAt(point)) {
             // The rider may have accelerated since planning. Try one closer position
             // on the cut, with the same two-second window, before switching to tracking.
-            if (!cut || lead.speed() > MAX_PLANTED_SPEED) return null;
+            if (!cut || tooFastToPan()) return null;
             Vec arm = point.subtract(origin);
             point = origin.add(new Vec(.9 * arm.x(), arm.y(), .9 * arm.z()));
             if (!windowAt(point)) return null;
@@ -359,7 +371,7 @@ public final class MovingGeometry implements Geometry {
         double horizon = .8;
         Vec future = lead.predict(target, horizon);
         Vec ahead = safe.frame(eye, future, look.add(future.subtract(target)), bodyWidth + .04, bodyHeight + .04);
-        roadsideLeaving = lead.speed() > MAX_PLANTED_SPEED || eye.distance(future) > 27
+        roadsideLeaving = tooFastToPan() || eye.distance(future) > 27
             || !fits(roadside.preview(ahead, future, horizon), future, .72) || !world.visible(eye, future);
         return view;
     }
@@ -375,7 +387,7 @@ public final class MovingGeometry implements Geometry {
     public boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
 
     private boolean windowAt(Vec point) {
-        if (!activity.travel() || lead.speed() > MAX_PLANTED_SPEED || !route(null).usable(point, .15)) return false;
+        if (!activity.travel() || tooFastToPan() || !route(null).usable(point, .15)) return false;
         for (int seconds = 0; seconds <= 2; seconds++) {
             Vec future = lead.predict(target, seconds);
             double distance = point.distance(future);
