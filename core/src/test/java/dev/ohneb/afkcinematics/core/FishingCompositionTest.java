@@ -12,7 +12,7 @@ class FishingCompositionTest {
 
     private static class Water implements Geometry {
         @Override public boolean clear(Vec from, Vec to, double margin) { return Math.min(from.y(), to.y()) >= .25 + margin; }
-        @Override public boolean visible(Vec from, Vec to, double margin) { return true; }
+        @Override public boolean visible(Vec from, Vec to, double margin) { return from.distance(to) + 2 * margin <= 32; }
     }
 
     @Test void sideShoulderAndWaterlineViewsKeepTheirOwnForeground() {
@@ -60,6 +60,83 @@ class FishingCompositionTest {
         var plan = plan(BOBBER, config, gap, new ShotHistory(), new Random(0));
         assertTrue(plan.shot().start().x() > 0);
         assertTrue(plan.shot().start().y() < 1);
+    }
+
+    @Test void bothEndsStayInsideTheLetterboxThroughTheFullArc() {
+        var config = new CinematicConfig();
+        config.letterbox = true;
+        config.pace = CinematicConfig.Pace.LONG;
+        var rig = new MovingGeometry(new Water(), Vec.ZERO, 0);
+        for (double aspect : new double[]{.5, 16.0 / 9}) {
+            for (double fov : new double[]{30, 70, 110}) {
+                rig.viewport(fov, aspect, true, .6, 1.3);
+                var lens = Projection.perspective(fov, aspect, true);
+                for (double length : new double[]{3, 8, 16, 23.5}) {
+                    Vec bobber = new Vec(0, .1, length).rotateY(38);
+                    for (Shot.Type style : STYLES) {
+                        config.shots = EnumSet.of(style);
+                        var shot = plan(bobber, config, rig, new ShotHistory(), new Random(11)).shot();
+                        assertTrue(shot.inRange(PLAYER));
+                        for (int step = 0; step <= 40; step++) {
+                            var pose = shot.sample(shot.duration() * step / 40);
+                            assertTrue(lens.fits(pose, PLAYER, .6, 1.3, .92), style.name());
+                            assertTrue(lens.fits(pose, bobber, .25, .25, .92), style.name());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void aCustomLensChangesThePlannedRouteBeforeCheckingTerrain() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ANGLER);
+        config.useGameFov = false;
+        config.customFov = 110;
+        var near = new Water() {
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return super.clear(from, to, margin) && Math.abs(from.x()) + margin < 5;
+            }
+        };
+        var wide = plan(BOBBER, config, near, new ShotHistory(), new Random(7)).shot();
+        config.customFov = 30;
+        var search = new FishingSearch(PLAYER, BOBBER, config, new ShotHistory(), new Random(7));
+        while (!search.exhausted()) assertNull(search.next(near));
+        var tight = plan(BOBBER, config, new Water(), new ShotHistory(), new Random(7)).shot();
+        assertTrue(tight.start().distance(PLAYER) > wide.start().distance(PLAYER));
+    }
+
+    @Test void realHookDriftRemainsInTheFrameWithoutMovingTheCameraOffItsPath() {
+        var config = new CinematicConfig();
+        config.letterbox = true;
+        config.pace = CinematicConfig.Pace.LONG;
+        for (Shot.Type style : STYLES) {
+            config.shots = EnumSet.of(style);
+            for (int fov : new int[]{30, 140}) {
+                config.useGameFov = false;
+                config.customFov = fov;
+                var rig = new MovingGeometry(new Water(), Vec.ZERO, 0);
+                var lens = Projection.perspective(fov, .55, true);
+                var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0, config, rig,
+                    new Random(7), Scene.Kind.FISHING, BOBBER);
+                session.viewport(fov, .55, true, .6, 1.3);
+                for (int tick = 0; tick < 3; tick++) session.tick(tick * 50_000_000L);
+                for (int step = 0; step <= 60; step++) {
+                    long now = 150_000_000L + step * 500_000_000L;
+                    session.fishing(BOBBER);
+                    var planned = session.frame(now);
+                    assertNotNull(planned);
+                    Vec hook = BOBBER.add(new Vec(.45, 0, 0).rotateY(step * 6));
+                    session.fishing(hook);
+                    var tracked = session.frame(now);
+                    assertNotNull(tracked);
+                    assertEquals(planned.position(), tracked.position());
+                    assertTrue(lens.fits(tracked, PLAYER, .36, 1.2, .98));
+                    assertTrue(lens.fits(tracked, hook, .12, .15, .98));
+                }
+                assertEquals(1, session.take());
+            }
+        }
     }
 
     private static ShotPlanner.Plan plan(Vec bobber, CinematicConfig config, Geometry geometry,

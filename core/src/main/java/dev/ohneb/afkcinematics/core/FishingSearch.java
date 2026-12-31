@@ -10,12 +10,14 @@ final class FishingSearch {
     // Measured from the outward line of the cast, around the subject nearest the lens.
     private record View(double angle, double radius, double lift) { }
     private static final List<View> BANK = List.of(
-        new View(94, 6.5, .15), new View(72, 8, 1.3), new View(112, 9.5, 3.2));
+        new View(86, 6.5, .15), new View(106, 8, 1.3), new View(68, 9.5, 3.2));
     private static final List<View> SHOULDER = List.of(
         new View(137, 4.2, .4), new View(116, 5, 1.1), new View(149, 5.8, 2.2));
     private static final List<View> WATERLINE = List.of(
         new View(48, 2.8, .45), new View(63, 3.6, .75), new View(34, 4.5, 1.15));
     private static final int VIEWS = BANK.size() * 2;
+    // Leave space for the moving sightline margin at both ends of a 32-block trace.
+    private static final double MAX_SIGHTLINE = 32 - 2 * .1;
 
     private final Vec subject, bobber;
     private final CinematicConfig config;
@@ -23,6 +25,8 @@ final class FishingSearch {
     private final ShotHistory history;
     private final int firstSide, firstView, direction;
     private final double angleOffset, duration;
+    private Projection lens;
+    private double distanceScale;
     private ShotPlanner.Plan best;
     private double bestScore = Double.NEGATIVE_INFINITY;
     private int attempt;
@@ -48,6 +52,12 @@ final class FishingSearch {
 
     ShotPlanner.Plan next(Geometry geometry) {
         if (exhausted()) return null;
+        if (attempt == 0) {
+            double fov = config.fieldOfView(geometry.baseFov());
+            lens = geometry instanceof MovingGeometry rig ? rig.projection()
+                : Projection.perspective(fov, 16.0 / 9, config.letterbox);
+            distanceScale = Math.max(.5, Projection.distanceScale(fov));
+        }
         int index = attempt++;
         Shot.Type type = types.get(index / VIEWS);
         int view = index % VIEWS;
@@ -78,24 +88,56 @@ final class FishingSearch {
             case CAST_LINE -> subject;
             default -> aim;
         };
-        Vec arm = forward.rotateY(side * (view.angle() + angleOffset)).scale(view.radius());
         Vec center = pivot.add(new Vec(0, view.lift(), 0));
         Vec focus = aim.add(new Vec(0, .12, 0));
-        Shot shot = new Shot(type, move(type, center, arm, side), focus, focus, duration);
-        if (!shot.inRange(subject)) return null;
+        // Compare the visible width at the bank with the line plus room on either side.
+        // If backing up would leave the loaded view, look further along the cast.
+        double width = type == Shot.Type.CAST_LINE || type == Shot.Type.FLOAT ? lens.horizontal()
+            : 2 * view.radius() * lens.horizontal() / (length + 2);
+        double axis = view.angle() > 90 ? 180 : 0;
+        double scale = Math.min(1, width);
+        Shot shot = null;
+        for (int i = 0; i < 3 && shot == null; i++, scale *= .45) {
+            double angle = axis + (view.angle() + angleOffset - axis) * scale;
+            Vec radial = forward.rotateY(side * angle);
+            shot = frame(type, center, focus, radial, side, scale, view.radius() * distanceScale);
+        }
+        if (shot == null) return null;
         Scene scene = new Scene(bobber, shot.start(), Scene.Kind.FISHING, 0);
         Geometry environment = geometry.forScene(scene);
         return environment.valid(shot, shot.start(), bobber, subject) ? new ShotPlanner.Plan(shot, scene) : null;
     }
 
-    private CameraPath move(Shot.Type type, Vec center, Vec arm, int side) {
+    private Shot frame(Shot.Type type, Vec center, Vec focus, Vec radial, int side, double turn, double radius) {
+        // Fit in camera space first. Only the chosen curve incurs a terrain query.
+        while (radius <= MAX_SIGHTLINE) {
+            CameraPath path = move(type, center, radial.scale(radius), side, turn);
+            double distance = Math.max(path.reachFrom(subject), path.reachFrom(bobber));
+            double room = MAX_SIGHTLINE - distance;
+            if (room < 0) return null;
+            if (fits(path, focus)) return new Shot(type, path, focus, focus, duration);
+            radius += Math.min(radius * .12, Math.max(.1, room));
+        }
+        return null;
+    }
+
+    // Reserve room for small movements of the live hook between planning and rendering.
+    private boolean fits(CameraPath path, Vec focus) {
+        for (int i = 0; i <= 4; i++) {
+            Pose eye = Pose.lookingAt(path.at(i / 4.0), focus);
+            if (!lens.fits(eye, subject, .6, 1.3, .88) || !lens.fits(eye, bobber, .45, .35, .88)) return false;
+        }
+        return true;
+    }
+
+    private CameraPath move(Shot.Type type, Vec center, Vec arm, int side, double turn) {
         if (type == Shot.Type.STILL || config.motion == CinematicConfig.Motion.STILL) {
             Vec point = center.add(arm);
             return CameraPath.line(point, point);
         }
         // Each pace gets a complete arc. Limit the distance as well as the turn on wide views.
         double degrees = Math.min(7 + .55 * duration, Math.toDegrees((.9 + .12 * duration) / arm.length()));
-        double half = direction * degrees * (config.motion == CinematicConfig.Motion.REDUCED ? .15 : .5);
+        double half = direction * turn * degrees * (config.motion == CinematicConfig.Motion.REDUCED ? .15 : .5);
         Vec a = arm.rotateY(-side * half), b = arm.rotateY(side * half);
         // Keep the float level, rise past the shoulder or ease in from the bank.
         Vec drift = switch (type) {
