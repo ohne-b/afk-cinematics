@@ -114,4 +114,43 @@ class TravelSearchTest {
         assertNotNull(moving.apply(plan.shot().sample(0), plan.shot().focus(0), 1, false),
             "Acceleration in open air must not immediately exhaust the sightline range");
     }
+
+    @Test void distinctCutsPreserveScreenDirectionAndRepeatsUseAnotherAngle() {
+        for (int seed = 0; seed < 10; seed++) {
+            var history = new ShotHistory();
+            var random = new Random(seed);
+            var config = new CinematicConfig();
+            Pose previous = null;
+            for (var type : new Shot.Type[]{Shot.Type.TRAIL, Shot.Type.BROADSIDE, Shot.Type.HIGH_TRAIL,
+                Shot.Type.LEAD, Shot.Type.ESCORT, Shot.Type.ESCORT}) {
+                config.shots = EnumSet.of(type);
+                var search = new TravelSearch(ZERO, Scene.Kind.BOAT, config, history, random);
+                var plan = search.next(OPEN);
+                assertNotNull(plan);
+                Vec start = plan.shot().start();
+                if (previous != null) {
+                    boolean sameSide = previous.position().x() * start.x() > 0;
+                    assertEquals(history.lastType() != type, sameSide, history.lastType() + " to " + type);
+                }
+                history.add(plan.scene(), plan.shot());
+                previous = plan.shot().sample(0);
+            }
+        }
+    }
+
+    @Test void theOppositeSideRemainsAvailableWhenThePreferredViewIsBlocked() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ESCORT);
+        var history = new ShotHistory();
+        var random = new Random(9);
+        var first = new TravelSearch(ZERO, Scene.Kind.BOAT, config, history, random).next(OPEN);
+        history.add(first.scene(), first.shot());
+        var wall = new Geometry() {
+            public boolean clear(Vec from, Vec to, double margin) { return to.x() * first.shot().start().x() > 0; }
+            public boolean visible(Vec from, Vec to, double margin) { return true; }
+        };
+        var search = new TravelSearch(ZERO, Scene.Kind.BOAT, config, history, random);
+        assertNull(search.next(wall));
+        assertEquals(first.shot().start(), search.next(wall).shot().start());
+    }
 }

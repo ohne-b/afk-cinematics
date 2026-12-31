@@ -32,6 +32,7 @@ final class ShotHistory {
     boolean wildlifeReady() { return total >= 3 && total - lastAnimal >= 5; }
     String lastSpecies() { return lastSpecies; }
     Shot.Type lastType() { return empty() ? null : takes.getLast().type(); }
+    Pose lastView() { return empty() ? null : takes.getLast().view(); }
 
     /** Sort by round so the order of equally recent moves stays shuffled. */
     void prioritize(List<Shot.Type> moves) {
