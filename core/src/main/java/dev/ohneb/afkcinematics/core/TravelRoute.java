@@ -32,6 +32,12 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
         return new Vec(0, offset.y(), -Math.hypot(offset.x(), offset.z())).rotateY(bearing);
     }
 
+    Vec lowerBody() {
+        if (!activity.walking()) return target;
+        Vec body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
+        return world.visible(target, body) ? body : target.add(new Vec(0, -.65, 0));
+    }
+
     Vec avoid(Vec desired, Vec carried, Vec ahead, Vec body) {
         // Retaining a roomy route prevents oscillations beside steps and trunks.
         Vec best = null;

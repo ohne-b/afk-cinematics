@@ -19,9 +19,8 @@ public final class MovingGeometry implements Geometry {
     private int cuts;
     private boolean held, recenterOnCut;
 
-    private Vec adjustmentVelocity = Vec.ZERO;
-    private Vec avoidance;
-    private double extension = 1, clearSeconds, searchSeconds;
+    private final TravelSteering steering = new TravelSteering(course);
+    private double extension = 1;
     private RoadsideView roadside;
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
@@ -47,9 +46,7 @@ public final class MovingGeometry implements Geometry {
     }
 
     private void resetRoute() {
-        adjustmentVelocity = Vec.ZERO;
-        avoidance = null;
-        clearSeconds = searchSeconds = 0;
+        steering.reset();
         extension = 1;
         roadside = null;
         roadsideFinished = roadsideLeaving = false;
@@ -69,7 +66,7 @@ public final class MovingGeometry implements Geometry {
         if (capture) {
             held = true;
             motion.hold(next, !activity.walking() || grounded);
-            adjustmentVelocity = Vec.ZERO;
+            steering.hold();
             return true;
         }
         Vec before = origin;
@@ -177,8 +174,9 @@ public final class MovingGeometry implements Geometry {
 
     private Pose travel(TravelRoute route, Vec desired, Vec focus, int take) {
         boolean cut = route.from() == null;
-        Vec carried = cut ? desired : route.from().add(origin.subtract(previous.origin));
-        if (activity.travel()) desired = steer(route, desired, carried);
+        Vec delta = previous == null ? Vec.ZERO : origin.subtract(previous.origin);
+        Vec carried = cut ? desired : route.from().add(delta);
+        if (activity.travel()) desired = steering.steer(route, desired, carried, delta, elapsed);
         Vec offset = desired.subtract(target);
         double distance = offset.length();
         if (distance <= .001) return null;
@@ -186,7 +184,8 @@ public final class MovingGeometry implements Geometry {
         Vec point = route.closestClear(offset.scale(1 / distance), maximum);
         if (point == null) return null;
         if (!cut) {
-            Vec step = advance(route, carried, point);
+            double movement = activity.walking() ? delta.length() : target.distance(previous.target);
+            Vec step = steering.advance(route, carried, point, movement, elapsed);
             cut = step == null;
             if (!cut) point = step;
             else if (activity.travel()) point = recoverBehind(route, carried, desired, point);
@@ -205,103 +204,16 @@ public final class MovingGeometry implements Geometry {
         boolean cropped = !fits(Pose.lookingAt(fallback, target), target, 1);
         if (!cropped && !route.inFront(carried, target)) return fallback;
         Vec arm = route.trailingArm(desired.subtract(origin));
-        Vec body = lowerBody();
+        Vec body = route.lowerBody();
         for (int angle : REAR_ANGLES) {
             if (angle != 0 && !cropped) break;
             Vec rear = origin.add(arm.rotateY(angle));
             if (!route.usable(rear, .15) || !world.visible(rear, body)
                 || !fits(Pose.lookingAt(rear, target), target, 1)) continue;
-            avoidance = relative(rear.subtract(origin));
-            clearSeconds = searchSeconds = 0;
+            steering.recover(rear.subtract(origin));
             return rear;
         }
         return fallback;
-    }
-
-    private Vec advance(TravelRoute route, Vec carried, Vec point) {
-        Vec from = route.from();
-        double movement = activity.walking() ? carried.distance(from) : target.distance(previous.target);
-        double limit = Math.max(.001, activity.walking() ? movement + elapsed * 6 : movement * 1.5 + elapsed * 12);
-        if (activity.travel()) {
-            Vec eased = ease(from, carried, steeringPoint(carried, point), limit);
-            if (route.usable(eased, 0) && route.connected(eased)) return eased;
-        }
-        adjustmentVelocity = Vec.ZERO;
-        // A straight shortcut around a sharp turn can run right past the subject.
-        if (course.turning() && route.inFront(carried, target)) return null;
-        double distance = from.distance(point);
-        Vec step = distance > limit ? from.lerp(point, limit / distance) : point;
-        return route.usable(step, 0) && route.connected(step) ? step : null;
-    }
-
-    // Approach a change of side along an arc. Easing straight across the rider
-    // can put the camera almost overhead and reverse its yaw in one frame.
-    private Vec steeringPoint(Vec carried, Vec point) {
-        Vec a = carried.subtract(target), b = point.subtract(target);
-        double dot = a.x() * b.x() + a.z() * b.z();
-        double cross = a.x() * b.z() - a.z() * b.x();
-        if (dot >= Math.abs(cross)) return point;
-        double angle = Math.toDegrees(Math.atan2(cross, dot));
-        return target.add(b.rotateY(Math.copySign(45, angle) - angle));
-    }
-
-    private Vec ease(Vec from, Vec carried, Vec point, double limit) {
-        // Dampen the change in framing relative to the filtered rig so a hop stays in shot.
-        double spring = 6, decay = Math.exp(-spring * elapsed);
-        Vec error = carried.subtract(point);
-        Vec change = adjustmentVelocity.add(error.scale(spring)).scale(elapsed);
-        Vec eased = point.add(error.add(change).scale(decay));
-        adjustmentVelocity = adjustmentVelocity.subtract(change.scale(spring)).scale(decay);
-        if (eased.distance(point) < .0001) {
-            eased = point;
-            adjustmentVelocity = Vec.ZERO;
-        }
-        double widening = eased.distance(origin) - carried.distance(origin);
-        if (widening > elapsed * 2) {
-            double amount = elapsed * 2 / widening;
-            eased = carried.lerp(eased, amount);
-            adjustmentVelocity = adjustmentVelocity.scale(amount);
-        }
-        double step = from.distance(eased);
-        if (step > limit) {
-            eased = from.lerp(eased, limit / step);
-            adjustmentVelocity = adjustmentVelocity.scale(limit / step);
-        }
-        return eased;
-    }
-
-    private Vec lowerBody() {
-        if (!activity.walking()) return target;
-        Vec body = new Vec(target.x(), Math.min(target.y(), origin.y()) - .65, target.z());
-        return world.visible(target, body) ? body : target.add(new Vec(0, -.65, 0));
-    }
-
-    private Vec steer(TravelRoute route, Vec desired, Vec carried) {
-        // Start steering a broadside view before heading lag carries it past the rider.
-        if (!course.turning() && route.inFront(desired, origin))
-            desired = origin.add(desired.subtract(origin).rotateY(course.bearing() - course.heading()));
-        Vec ahead = previous == null || elapsed <= 0 ? Vec.ZERO : origin.subtract(previous.origin).scale(.65 / elapsed);
-        ahead = new Vec(ahead.x(), 0, ahead.z());
-        if (ahead.length() > 4) ahead = ahead.scale(4 / ahead.length());
-        Vec body = lowerBody();
-        boolean preferred = route.usable(desired, .15) && world.visible(desired, body)
-            && route.forecast(desired, ahead) && route.connected(desired);
-        clearSeconds = preferred ? clearSeconds + elapsed : 0;
-        if (preferred && (avoidance == null || clearSeconds >= .65)) {
-            avoidance = null;
-            return desired;
-        }
-        if (avoidance != null) {
-            Vec retained = origin.add(avoidance.rotateY(course.heading()));
-            searchSeconds += elapsed;
-            if (route.usable(retained, 0) && world.visible(retained, body)
-                && (searchSeconds < .15 || route.forecast(retained, ahead))) return retained;
-        }
-        searchSeconds = 0;
-        Vec best = route.avoid(desired, carried, ahead, body);
-        if (best == null) return desired;
-        avoidance = relative(best.subtract(origin));
-        return best;
     }
 
     public void worldLens(double value) {
@@ -314,6 +226,8 @@ public final class MovingGeometry implements Geometry {
         bodyWidth = Math.max(.6, width);
         bodyHeight = Math.max(1, height);
     }
+
+    Projection projection() { return projection; }
 
     double trackingDistance() {
         // Allow for the rider moving ahead of the damped tracking point.
