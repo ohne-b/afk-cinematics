@@ -8,7 +8,7 @@ public record Projection(double horizontal, double vertical) {
     }
 
     // Choose a distance once per search, independently of live sprint and water modifiers.
-    static double distanceScale(double fov) {
+    public static double distanceScale(double fov) {
         return Math.clamp(Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov) * .5), .4, 1);
     }
 
@@ -124,7 +124,7 @@ public record Projection(double horizontal, double vertical) {
         return new Pose(pose.position(), pose.yaw(), Math.toDegrees(pitch));
     }
 
-    Shot pan(Shot shot, Vec subject, double width, double height) {
+    public Shot pan(Shot shot, Vec subject, double width, double height) {
         // Shorten both ends equally so every pace crosses the player at the midpoint.
         Vec offset = subject.subtract(shot.start());
         double low = 0, high = 1;

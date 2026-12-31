@@ -1,9 +1,9 @@
 package dev.ohneb.afkcinematics.testmixin;
 
 import dev.ohneb.afkcinematics.client.TestSupport;
-import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.Shadow;

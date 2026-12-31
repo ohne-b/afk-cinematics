@@ -37,7 +37,7 @@ public record CameraPath(Vec start, Vec first, Vec second, Vec end) {
         return new Split(new CameraPath(start, a, d, middle), new CameraPath(middle, e, c, end));
     }
 
-    double reachFrom(Vec point) {
+    public double reachFrom(Vec point) {
         return Math.max(Math.max(point.distance(start), point.distance(end)),
             Math.max(point.distance(first), point.distance(second)));
     }
@@ -50,7 +50,7 @@ public record CameraPath(Vec start, Vec first, Vec second, Vec end) {
         return .75 * Math.max(a, b);
     }
 
-    CameraPath scaleAbout(Vec origin, double scale) {
+    public CameraPath scaleAbout(Vec origin, double scale) {
         return new CameraPath(origin.lerp(start, scale), origin.lerp(first, scale),
             origin.lerp(second, scale), origin.lerp(end, scale));
     }

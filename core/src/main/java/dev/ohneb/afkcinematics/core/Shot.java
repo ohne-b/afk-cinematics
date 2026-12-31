@@ -29,13 +29,13 @@ public record Shot(Type type, CameraPath path, Vec focusStart, Vec focusEnd, dou
     public Vec start() { return path.start(); }
     public Vec end() { return path.end(); }
 
-    Shot scaleAbout(Vec subject, double scale) {
+    public Shot scaleAbout(Vec subject, double scale) {
         if (scale == 1) return this;
         return new Shot(type, path.scaleAbout(subject, scale), subject.lerp(focusStart, scale),
             subject.lerp(focusEnd, scale), duration);
     }
 
-    boolean inRange(Vec anchor) { return path.inRange(anchor); }
+    public boolean inRange(Vec anchor) { return path.inRange(anchor); }
 
     public Pose sample(double seconds) {
         double t = progress(seconds);
