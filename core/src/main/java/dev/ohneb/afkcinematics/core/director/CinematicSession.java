@@ -98,7 +98,7 @@ public final class CinematicSession {
         if (capturing()) {
             if (shot == null) return null;
             if (wildlife != null) wildlifeFocus(current.position());
-            return valid(current, currentFocus, current.position(), scene) ? current : end();
+            return valid(current, currentFocus, current.position(), scene, shot.type()) ? current : end();
         }
         long time = clock.now();
         fade.sample(time);
@@ -169,7 +169,7 @@ public final class CinematicSession {
     private boolean begin(ShotPlanner.Plan plan, Shot destination, long time, boolean fading) {
         Pose next = destination.sample(0);
         Vec focus = destination.focus(0);
-        if (!valid(next, focus, next.position(), plan.scene())) return false;
+        if (!valid(next, focus, next.position(), plan.scene(), destination.type())) return false;
         boolean queuedNext = shot == null && advance == Advance.NEXT;
         shot = plan.shot();
         scene = plan.scene();
@@ -206,7 +206,7 @@ public final class CinematicSession {
             focus = releasedCast.focus().lerp(subject, Pose.ease(t));
             next = Pose.lookingAt(next.position(), focus);
         }
-        if (!valid(next, focus, current.position(), scene)) return end();
+        if (!valid(next, focus, current.position(), scene, shot.type())) return end();
         current = next;
         currentFocus = focus;
         return current;
@@ -231,13 +231,14 @@ public final class CinematicSession {
         if (view.kind() == Scene.Kind.SLEEP) return SleepSearch.valid(geometry, view, destination, bearing);
         Geometry environment = geometry.forScene(view);
         Vec start = destination.start();
+        if (view.kind() == Scene.Kind.PLAYER) return PlayerFraming.clear(environment, destination, subject);
         if (view.scenery()) return environment.valid(destination, start);
         if (view.kind() == Scene.Kind.FISHING)
             return fishingTarget != null && environment.valid(destination, start, subject, fishingTarget);
         return environment.valid(destination, start, subject);
     }
 
-    private boolean valid(Pose pose, Vec focus, Vec previous, Scene view) {
+    private boolean valid(Pose pose, Vec focus, Vec previous, Scene view, Shot.Type type) {
         // MovingGeometry validates the final transformed view, including held captures.
         if (adaptiveTravel()) return Scene.inRange(pose.position(), subject);
         Geometry environment = geometry.forScene(view);
@@ -246,9 +247,15 @@ public final class CinematicSession {
             if (!geometry.available(view, pose.position()) || !environment.visible(pose.position(), subject.add(offset))
                 || !environment.visible(pose.position(), subject.subtract(offset))) return false;
         }
-        return Scene.inRange(pose.position(), subject) && environment.clear(previous, pose.position())
-            && environment.visible(pose.position(), focus)
-            && (view.scenery() || focus.equals(subject) || environment.visible(pose.position(), subject));
+        Vec eye = pose.position();
+        if (!Scene.inRange(eye, subject) || !environment.clear(previous, eye) || !environment.visible(eye, focus))
+            return false;
+        if (view.kind() == Scene.Kind.PLAYER) {
+            for (Vec target : environment.playerTargets(subject, type == Shot.Type.PORTRAIT))
+                if (!target.equals(focus) && !environment.visible(eye, target)) return false;
+            return true;
+        }
+        return view.scenery() || focus.equals(subject) || environment.visible(eye, subject);
     }
 
     private boolean adaptiveTravel() {

@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.core.director;
 
+import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Shot;
@@ -9,6 +10,10 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 /** Compose the standing player once per take or viewport change. The camera path stays intact. */
 record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
     private static final int SAMPLES = 8;
+
+    static boolean clear(Geometry geometry, Shot shot, Vec subject) {
+        return geometry.valid(shot, shot.start(), geometry.playerTargets(subject, shot.type() == Shot.Type.PORTRAIT));
+    }
 
     /** A zoomed-in lens needs extra working distance, including the near corner of the body.
      * Live lens modifiers may narrow the game FOV further when the camera enters water. */

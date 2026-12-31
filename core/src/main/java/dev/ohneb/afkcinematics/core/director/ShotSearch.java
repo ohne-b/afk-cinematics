@@ -122,7 +122,7 @@ public final class ShotSearch {
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);
         boolean clear = scene.scenery()
             ? geometry.valid(candidate, candidate.start())
-            : geometry.valid(candidate, candidate.start(), scene.focus());
+            : PlayerFraming.clear(geometry, candidate, scene.focus());
         return clear ? candidate : null;
     }
 }

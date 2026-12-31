@@ -10,6 +10,9 @@ public interface Geometry {
     default Geometry forScene(Scene scene) { return this; }
     default double baseFov() { return 70; }
 
+    /** Points on the stationary player that must remain visible independently of the aim. */
+    default Vec[] playerTargets(Vec subject, boolean fullBody) { return new Vec[]{subject}; }
+
     default Scene scenery(Vec anchor, Pose original, double bearing, int probe) { return null; }
     default Scene wildlife(Vec anchor, double bearing, String lastSpecies, int probe) { return null; }
     default boolean available(Scene scene, Vec camera) { return true; }

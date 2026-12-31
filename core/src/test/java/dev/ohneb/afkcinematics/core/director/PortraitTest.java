@@ -70,6 +70,44 @@ class PortraitTest {
         }
     }
 
+    @Test void aSnowbankAcrossTheLowerBodyForcesAnUnobstructedSide() {
+        Vec shins = SUBJECT.add(new Vec(0, -.9, 0));
+        var world = new Geometry() {
+            public boolean clear(Vec from, Vec to, double margin) { return true; }
+            public Vec[] playerTargets(Vec subject, boolean fullBody) {
+                return fullBody ? new Vec[]{subject, shins} : new Vec[]{subject};
+            }
+            public boolean visible(Vec from, Vec to, double margin) {
+                return !to.equals(shins) || from.z() + margin < SUBJECT.z();
+            }
+        };
+        var search = new ShotPlanner(SUBJECT, ENTRY, 0, portrait(), new ShotHistory(), new Random(2));
+        ShotPlanner.Plan plan = null;
+        while (!search.exhausted() && plan == null) plan = search.next(world);
+        assertNotNull(plan);
+        assertTrue(plan.shot().start().z() < SUBJECT.z());
+        assertTrue(plan.shot().end().z() < SUBJECT.z());
+    }
+
+    @Test void aNewObstructionAtTheFeetInvalidatesPreparedLiveAndHeldViews() {
+        Vec shins = SUBJECT.add(new Vec(0, -.9, 0));
+        for (int stage = 0; stage <= 2; stage++) {
+            var world = new Geometry() {
+                boolean blocked;
+                public boolean clear(Vec from, Vec to, double margin) { return true; }
+                public Vec[] playerTargets(Vec subject, boolean fullBody) { return new Vec[]{subject, shins}; }
+                public boolean visible(Vec from, Vec to, double margin) { return !blocked || !to.equals(shins); }
+            };
+            var session = new CinematicSession(SUBJECT, ENTRY, 0, portrait(), world, new Random(2));
+            session.tick(0);
+            if (stage > 0) assertNotNull(session.frame(0));
+            if (stage == 2) session.beginCapture(1);
+            world.blocked = true;
+            assertNull(session.frame(2));
+            assertTrue(session.ended());
+        }
+    }
+
     @Test void theFullBodyFitsAcrossLensesAndWindowShapes() {
         var config = portrait();
         config.useGameFov = false;

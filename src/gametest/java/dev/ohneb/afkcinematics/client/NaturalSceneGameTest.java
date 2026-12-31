@@ -226,6 +226,10 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
             "Letterboxed player capture cropped the body at FOV " + fov + " from " + view);
         require(geometry.visible(view.position(), WorldGeometry.point(player.getEyePosition())),
             "Terrain hid the player's eyes from " + view);
+        if (revealedShot != null && revealedShot.type() == Shot.Type.PORTRAIT) {
+            Vec shins = WorldGeometry.point(player.position().add(0, player.getBbHeight() * .15, 0));
+            require(geometry.visible(view.position(), shins), "Foreground cropped the player portrait from " + view);
+        }
     }
 
     private static Pose fishingBank(ServerLevel level) {

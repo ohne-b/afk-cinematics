@@ -119,6 +119,16 @@ public final class WorldGeometry implements Geometry {
 
     @Override public double baseFov() { return Minecraft.getInstance().options.fov().get(); }
 
+    @Override public Vec[] playerTargets(Vec subject, boolean fullBody) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || player.level() != level) return Geometry.super.playerTargets(subject, fullBody);
+        Vec eyes = point(player.getEyePosition());
+        if (!fullBody) return new Vec[]{subject, eyes};
+        // Check just above the feet so the padded sightline can clear the floor.
+        Vec shins = point(player.position().add(0, .15 * player.getBbHeight(), 0));
+        return new Vec[]{subject, eyes, shins};
+    }
+
     @Override public double viewQuality(Pose view) {
         Vec point = view.position();
         BlockPos block = BlockPos.containing(point.x(), point.y(), point.z());
