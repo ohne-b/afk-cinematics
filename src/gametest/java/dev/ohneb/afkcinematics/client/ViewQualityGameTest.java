@@ -135,6 +135,31 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
             });
             context.takeScreenshot(net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions.of("afk-wildlife")
                 .withDestinationDir(java.nio.file.Path.of(System.getProperty("afkcinematics.test.artifacts"))));
+            // Move across the rendered frame. Looking at the old patch of ground must fail this check.
+            Vec step = context.computeOnClient(client -> {
+                double yaw = Math.toRadians(camera(client).yRot());
+                return new Vec(Math.cos(yaw), 0, Math.sin(yaw));
+            });
+            world.getServer().runOnServer(server -> {
+                var animal = server.overworld().getEntity(wildlife.animal().uuid());
+                require(animal != null, "Wildlife fixture lost its server animal");
+                animal.snapTo(animal.getX() + step.x(), animal.getY(), animal.getZ() + step.z(),
+                    animal.getYRot(), animal.getXRot());
+            });
+            context.waitFor(client -> {
+                require(scene() == wildlife, "A one-block step replaced the wildlife take");
+                var animal = client.level.getEntity(wildlife.animal().id());
+                require(animal != null && animal.getUUID().equals(wildlife.animal().uuid()), "Wildlife identity changed");
+                Vec center = WorldGeometry.point(animal.getBoundingBox().getCenter());
+                if (center.distance(wildlife.focus()) < .9) return false;
+                var camera = camera(client);
+                Pose view = new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
+                var window = client.getWindow();
+                double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
+                require(ViewQuality.frames(view, center, animal.getBbWidth(), animal.getBbHeight(),
+                    fieldOfView(client, true), aspect, AfkCinematics.config().letterbox), "The moving cow was cropped");
+                return view.lookAhead(view.position().distance(center)).distance(center) < .2;
+            }, 120);
             world.getServer().runOnServer(server -> {
                 var animal = server.overworld().getEntity(wildlife.animal().uuid());
                 require(animal != null, "Wildlife fixture lost its server animal");
