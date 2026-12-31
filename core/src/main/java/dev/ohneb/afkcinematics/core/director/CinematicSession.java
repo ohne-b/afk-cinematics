@@ -188,8 +188,9 @@ public final class CinematicSession {
     }
 
     private boolean begin(ShotPlanner.Plan plan, Shot destination, long time, boolean fading) {
-        Pose next = destination.sample(0);
-        Vec focus = destination.focus(0);
+        Shot opening = liveView(destination, plan.scene());
+        Pose next = opening.sample(0);
+        Vec focus = opening.focus(0);
         if (!valid(next, focus, next.position(), plan.scene(), destination.type())) return false;
         boolean queuedNext = shot == null && advance == Advance.NEXT;
         shot = plan.shot();
@@ -198,7 +199,7 @@ public final class CinematicSession {
         recompose = false;
         wildlife = scene.animal() == null ? null : new WildlifeShot(destination, time);
         history.departing(current);
-        history.add(scene, destination);
+        history.add(scene, opening);
         take++;
         current = next;
         currentFocus = focus;
@@ -212,10 +213,16 @@ public final class CinematicSession {
         return true;
     }
 
+    private Shot liveView(Shot composed, Scene view) {
+        return view.kind() == Scene.Kind.PLAYER && viewport != null
+            ? validation.playerFrame(composed, viewport) : composed;
+    }
+
     private Pose continueShot(long time, Pose fishingPose) {
         double seconds = (time - shotStarted) / 1e9;
-        Pose next = fishingPose == null ? framed.sample(seconds) : fishingPose;
-        Vec focus = framed.focus(seconds);
+        Shot view = recompose ? framed : liveView(framed, scene);
+        Pose next = fishingPose == null ? view.sample(seconds) : fishingPose;
+        Vec focus = view.focus(seconds);
         if (wildlife != null) {
             focus = wildlifeFocus(next.position());
             next = Pose.lookingAt(next.position(), focus);
