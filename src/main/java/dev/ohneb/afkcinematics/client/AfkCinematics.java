@@ -109,25 +109,31 @@ public final class AfkCinematics {
         if (store == null) return;
         if (pendingSettings) { pendingSettings = false; openSettings(); }
         Minecraft client = Minecraft.getInstance();
-        if (context != null && !context.current(client)) {
-            stop();
-            CinematicMusic.clear();
-            CinematicInput.resetHeld();
-            context = null;
-        }
-        if (context == null && client.player != null && client.level != null) {
-            context = new PlayerContext(client);
-            CinematicInput.resetHeld();
-            recordInput();
-        }
-        boolean focus = client.isWindowActive();
-        if (focus != focused) {
-            CinematicInput.resetHeld();
-            if (focus || !config().unfocused) stop();
-            focused = focus;
-        }
+        updateContext(client);
+        updateFocus(client.isWindowActive());
         if (context != null) tickPlayer(client);
         CinematicMusic.tick();
+    }
+
+    private static void updateContext(Minecraft client) {
+        boolean inWorld = client.player != null && client.level != null;
+        if (context != null) {
+            if (context.current(client)) return;
+            // Finish cleanup against the old owner, even during a direct player replacement.
+            stop();
+            CinematicMusic.clear();
+        } else if (!inWorld) return;
+
+        CinematicInput.resetHeld();
+        context = inWorld ? new PlayerContext(client) : null;
+        if (inWorld) recordInput();
+    }
+
+    private static void updateFocus(boolean focus) {
+        if (focus == focused) return;
+        CinematicInput.resetHeld();
+        if (focus || !config().unfocused) stop();
+        focused = focus;
     }
 
     static void observeSleep() {
