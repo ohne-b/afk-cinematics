@@ -232,11 +232,12 @@ public final class CinematicInput {
     }
 
     private static void clearBindings(InputConstants.Key key) {
-        KeyMapping.set(key, false);
+        // A toggle may ignore setDown(false). Clearing owned state is not a controller release.
         for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
             if (matches(binding, key)) {
-                binding.setDown(false);
-                ((KeyMappingAccess)binding).afkCinematics$clicks(0);
+                var access = (KeyMappingAccess)binding;
+                access.afkCinematics$down(false);
+                access.afkCinematics$clicks(0);
             }
         }
     }
