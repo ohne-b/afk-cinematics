@@ -106,7 +106,10 @@ final class TravelSearch {
         return switch (type) {
             case TRAIL -> new Tracking(20, distance, kind == Scene.Kind.FOLLOW ? 3.5 : height, 2.5);
             case HIGH_TRAIL -> new Tracking(15, 20, flying ? 11 : 8, 4);
-            case LOW_ESCORT -> new Tracking(65, flying ? 12 : 8, flying ? -.4 : .5, 2.5);
+            // Look slightly down across the wings. Leave room for a fast launch on narrow lenses.
+            case LOW_ESCORT -> flying
+                ? new Tracking(60, Math.clamp(framingDistance * 1.35, 8.5, 12), .6, 2.5)
+                : new Tracking(65, 8, .5, 2.5);
             case BROADSIDE -> new Tracking(90, flying ? 20 : 14, flying ? 2 : 1, 3.5);
             case ESCORT -> new Tracking(75, distance, height, 3.5);
             case LEAD -> new Tracking(155, distance, height, 1.5);

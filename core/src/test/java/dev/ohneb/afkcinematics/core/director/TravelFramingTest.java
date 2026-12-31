@@ -7,6 +7,7 @@ import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig.Motion;
 import dev.ohneb.afkcinematics.core.travel.MovingGeometry;
 import org.junit.jupiter.api.Test;
 
@@ -22,12 +23,57 @@ class TravelFramingTest {
     }
 
     private static TravelSearch search(Scene.Kind kind, Shot.Type type) {
+        return search(kind, type, 30, Motion.GENTLE);
+    }
+
+    private static TravelSearch search(Scene.Kind kind, Shot.Type type, int fov, Motion motion) {
         var config = new CinematicConfig();
+        config.motion = motion;
         config.letterbox = true;
         config.useGameFov = false;
-        config.customFov = 30;
+        config.customFov = fov;
         config.shots = EnumSet.of(type);
         return new TravelSearch(Vec.ZERO, kind, config, new ShotHistory(), new Random(3));
+    }
+
+    @Test void lowEscortPitchesDownAndFramesTheGliderCloserThanBroadside() {
+        Vec glider = new Vec(0, -2.4, 22);
+        Pose close = glide(Shot.Type.LOW_ESCORT, glider, 70, 16.0 / 9, Motion.GENTLE);
+        Pose wide = glide(Shot.Type.BROADSIDE, glider, 70, 16.0 / 9, Motion.GENTLE);
+        assertTrue(close.position().y() > glider.y());
+        assertTrue(close.pitch() > 1 && close.pitch() < wide.pitch());
+        assertTrue(angularSize(close, glider) > 1.75 * angularSize(wide, glider));
+    }
+
+    @Test void reducedMotionKeepsRoomForAFastLaunchOnANarrowFlightView() {
+        glide(Shot.Type.LOW_ESCORT, new Vec(0, 0, 140), 45, .5, Motion.REDUCED);
+    }
+
+    private static Pose glide(Shot.Type type, Vec destination, int fov, double aspect, Motion motion) {
+        var rig = new MovingGeometry(new World(), Vec.ZERO, 0, motion);
+        rig.framing(Scene.Kind.FLIGHT, true);
+        rig.course(0);
+        rig.viewport(fov, aspect, true, .6, 1);
+        rig.style(type);
+        Shot shot = search(Scene.Kind.FLIGHT, type, fov, motion).next(rig).shot();
+        Pose previous = rig.apply(shot.sample(0), shot.focusStart(), 1, false);
+        for (int frame = 1; frame <= 240; frame++) {
+            Vec glider = destination.scale(frame / 240.0);
+            assertTrue(rig.follow(glider, Math.round(frame * 1e9 / 60), false, false));
+            Pose view = rig.apply(shot.sample(0), shot.focusStart(), 1, false);
+            assertTrue(rig.projection().fits(view, glider, .6, 1, 1));
+            assertTrue(Math.abs(view.yaw() - previous.yaw()) * 60 < 45);
+            previous = view;
+        }
+        assertEquals(1, rig.cuts());
+        return previous;
+    }
+
+    private static double angularSize(Pose view, Vec glider) {
+        Vec half = new Vec(0, 0, .9);
+        double head = Pose.lookingAt(view.position(), glider.add(half)).yaw();
+        double feet = Pose.lookingAt(view.position(), glider.subtract(half)).yaw();
+        return Math.abs(Math.IEEEremainder(head - feet, 360));
     }
 
     @Test void plantedViewsReevaluateTheAppliedLens() {
