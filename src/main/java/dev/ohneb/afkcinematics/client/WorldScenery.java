@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
+import dev.ohneb.afkcinematics.core.LocalProbe;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.SurfaceProbe;
@@ -15,6 +16,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -38,29 +40,18 @@ final class WorldScenery {
 
     static Scene probe(ClientLevel level, WorldGeometry geometry, Vec anchor, Pose original, double bearing, int index) {
         if (index < SurfaceProbe.COUNT) return surface(level, geometry, anchor, SurfaceProbe.at(anchor, bearing, index));
-        Vec vantage;
-        double angle;
-        if (index < 32) {
-            vantage = original.position();
-            angle = Math.toRadians(bearing + (index - 24) * 45);
-        } else {
-            int local = (index - 32) / 2;
-            angle = Math.toRadians(bearing + local * 137.5);
-            double radius = 6 + local % 3 * 3;
-            vantage = anchor.add(new Vec(Math.sin(angle) * radius, (local / 3 % 3 - 1) * 8, Math.cos(angle) * radius));
-            // A useful cavern viewpoint can face a wall on one side and open space on the other.
-            angle += index % 2 == 0 ? Math.PI / 2 : -Math.PI / 2;
-        }
+        LocalProbe probe = LocalProbe.at(anchor, original, bearing, index);
+        Vec vantage = probe.vantage();
         if (!inside(level, vantage) || !geometry.clear(vantage, vantage)) return null;
-        Vec direction = new Vec(Math.sin(angle), -0.08, Math.cos(angle));
-        direction = direction.scale(1 / direction.length());
-        double distance = Math.min(12, depth(level, vantage, direction, false) - 0.5);
-        if (distance < 3) return null;
-        Vec focus = vantage.add(direction.scale(distance));
-        if (!inside(level, focus) || !geometry.visible(vantage, focus)) return null;
-        double quality = quality(level, vantage, focus, false, false);
-        var scene = new Scene(focus, vantage, Scene.Kind.LANDSCAPE, quality);
-        return quality > 0 && scene.near(anchor) ? scene : null;
+        double center = depth(level, vantage, probe.direction(), false);
+        Vec focus = probe.focus(center);
+        if (focus == null || !inside(level, focus) || !geometry.visible(vantage, focus)) return null;
+        double quality = quality(level, Pose.lookingAt(vantage, focus), false, false, center);
+        if (quality <= 0) return null;
+        // Favor pools of torch, lava or glowstone light in a cavern. Skylight gets no bonus.
+        int light = level.getBrightness(LightLayer.BLOCK, BlockPos.containing(focus.x(), focus.y(), focus.z()));
+        var scene = new Scene(focus, vantage, Scene.Kind.LANDSCAPE, quality + light / 15.0);
+        return scene.near(anchor) ? scene : null;
     }
 
     private static Scene surface(ClientLevel level, WorldGeometry geometry, Vec anchor, SurfaceProbe probe) {
@@ -89,7 +80,7 @@ final class WorldScenery {
             Vec eye = scene.vantage();
             if (!view.clear(eye, eye) || !view.visible(eye, scene.focus())) continue;
             boolean water = scene.kind() == Scene.Kind.WATER;
-            double quality = quality(level, eye, scene.focus(), !water, water);
+            double quality = quality(level, Pose.lookingAt(eye, scene.focus()), !water, water);
             double score = scene.interest() + quality;
             if (quality > 0 && (best == null || score > best.interest()))
                 best = new Scene(scene.focus(), eye, scene.kind(), score);
@@ -168,16 +159,20 @@ final class WorldScenery {
         return null;
     }
 
-    static double quality(ClientLevel level, Vec vantage, Vec focus, boolean outdoors, boolean water) {
+    static double quality(ClientLevel level, Pose pose, boolean outdoors, boolean water) {
+        return quality(level, pose, outdoors, water, Double.NaN);
+    }
+
+    private static double quality(ClientLevel level, Pose pose, boolean outdoors, boolean water, double center) {
         var client = Minecraft.getInstance();
         var window = client.getWindow();
-        Pose pose = Pose.lookingAt(vantage, focus);
         double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
         Vec[] rays = ViewQuality.directions(pose, AfkCinematics.config().fieldOfView(client.options.fov().get()),
             aspect, AfkCinematics.config().letterbox);
         double[] depths = new double[rays.length];
         for (int i = 0; i < rays.length; i++) {
-            double distance = depth(level, vantage, rays[i], water);
+            // Local probes already clipped the center ray when placing their focus.
+            double distance = i == 4 && Double.isFinite(center) ? center : depth(level, pose.position(), rays[i], water);
             depths[i] = ViewQuality.forwardDepth(rays[4], rays[i], distance);
         }
         return ViewQuality.score(depths, pose.pitch(), outdoors);

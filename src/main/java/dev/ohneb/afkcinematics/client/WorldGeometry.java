@@ -80,8 +80,9 @@ public final class WorldGeometry implements Geometry {
         double angle = Math.toRadians(bearing + probe * 137.5);
         double radius = Math.clamp(animal.getBbWidth() * 5, 5, 9);
         Vec camera = focus.add(new Vec(Math.sin(angle) * radius, .7, Math.cos(angle) * radius));
-        double quality = WorldScenery.quality(level, camera, focus, false, false);
-        if (quality < 4 || !clear(camera, camera) || !visible(camera, focus, .15)) return null;
+        if (!clear(camera, camera) || !visible(camera, focus, .15)) return null;
+        double quality = WorldScenery.quality(level, Pose.lookingAt(camera, focus), false, false);
+        if (quality < 4) return null;
         return new Scene(focus, camera, Scene.Kind.WILDLIFE, quality,
             new Scene.Animal(animal.getId(), animal.getUUID(), species(animal)));
     }
@@ -116,7 +117,7 @@ public final class WorldGeometry implements Geometry {
         if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return 0;
         var fluid = level.getFluidState(block);
         boolean water = fluid.is(FluidTags.WATER) && point.y() < block.getY() + fluid.getHeight(level, block);
-        return WorldScenery.quality(level, point, view.lookAhead(8), level.canSeeSky(block), water);
+        return WorldScenery.quality(level, view, level.canSeeSky(block), water);
     }
 
     @Override

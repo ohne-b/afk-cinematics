@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
+import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.ViewQuality;
 import dev.ohneb.afkcinematics.core.CinematicConfig;
@@ -23,16 +24,16 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
                 var old = client.level.getBlockState(block);
                 Vec vantage = new Vec(block.getX() - 1, block.getY() + 0.5, block.getZ() + 0.5);
                 Vec direction = new Vec(1, 0, 0);
-                Vec focus = vantage.add(direction.scale(12));
+                Pose view = Pose.lookingAt(vantage, vantage.add(direction.scale(12)));
                 require(WorldScenery.depth(client.level, vantage, direction, false) == ViewQuality.RANGE,
                     "Open view did not reach the bounded sampling distance");
-                double open = WorldScenery.quality(client.level, vantage, focus, true, false);
+                double open = WorldScenery.quality(client.level, view, true, false);
                 require(open > 0, "Loaded open view was rejected");
                 try {
                     client.level.setBlock(block, Blocks.STONE.defaultBlockState(), 3);
                     require(Math.abs(WorldScenery.depth(client.level, vantage, direction, false) - 1) < 0.001,
                         "Depth sample missed the close wall");
-                    require(WorldScenery.quality(client.level, vantage, focus, true, false) < open,
+                    require(WorldScenery.quality(client.level, view, true, false) < open,
                         "Close foreground wall outranked the open view");
                     client.level.setBlock(block, Blocks.WATER.defaultBlockState(), 3);
                     require(WorldScenery.depth(client.level, vantage, direction, false) < 2,
