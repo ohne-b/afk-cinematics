@@ -82,11 +82,20 @@ class TravelZoomTest {
     }
 
     @Test void aTightZoomFollowsChangesInHeightAndReleasesItsPitchSmoothly() {
+        releaseZoom(false);
+    }
+
+    @Test void crouchingOnZoomReleaseDoesNotSnapThePitchOnTheNextFrame() {
+        releaseZoom(true);
+    }
+
+    private static void releaseZoom(boolean crouchOnRelease) {
         var rig = escort(new Corner(5, 2));
         Pose local = new Pose(new Vec(5.2, .325, -.2), 0, 0);
         Pose previous = null;
         for (int tick = 0; tick <= 180; tick++) {
-            double height = tick >= 50 && tick < 90 ? 1.5 : 1.8;
+            boolean crouched = crouchOnRelease ? tick >= 120 : tick >= 50 && tick < 90;
+            double height = crouched ? 1.5 : 1.8;
             Vec subject = new Vec(0, .65 * height - 1.17, 0);
             Vec center = new Vec(0, height / 2 - 1.17, 0);
             double fov = tick < 20 || tick >= 120 ? 70 : 30;

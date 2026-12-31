@@ -315,7 +315,8 @@ public final class MovingGeometry implements Geometry {
         // padded frame opens. Never tilt further down while the body already fits.
         if (worldLensNarrower && framingFeet && !cut && framed.pitch() > previous.pose.pitch()) {
             Pose level = new Pose(view.position(), view.yaw(), previous.pose.pitch());
-            if (projection.fits(level, center, playerWidth * .5, playerHeight * .5, 1)) framed = level;
+            // Retain the easing state too. Crouching here can put the old pitch above the new aim.
+            if (projection.fits(level, center, playerWidth * .5, playerHeight * .5, 1)) return level;
         }
         framingFeet = framed.pitch() > view.pitch() + .001;
         return framed;
