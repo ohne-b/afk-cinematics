@@ -14,11 +14,80 @@ final class InputOwnershipChecks {
     private InputOwnershipChecks() { }
 
     static void run(ClientGameTestContext context) {
-        manual(context);
+        restoredMovement(context);
         sharedBindings(context);
         overlappingMouse(context, false);
         overlappingMouse(context, true);
+        heldToggles(context);
         context.runOnClient(client -> AfkCinematics.stop());
+    }
+
+    private static void restoredMovement(ClientGameTestContext context) {
+        int forward = InputConstants.KEY_W;
+        try {
+            context.runOnClient(client -> {
+                CinematicInput.resetHeld();
+                heldKey = forward;
+                KeyMapping.setAll();
+                require(client.options.keyUp.isDown(), "Vanilla did not restore the physically held key");
+            });
+            manual(context);
+            openChat(context);
+            closeChat(context);
+            context.runOnClient(client -> {
+                KeyMapping.setAll();
+                require(!client.options.keyUp.isDown(), "A restored movement key leaked through chat");
+                heldKey = -1;
+            });
+            key(context, forward, InputConstants.RELEASE);
+            key(context, forward, InputConstants.PRESS);
+            context.runOnClient(client -> require(client.options.keyUp.isDown(),
+                "A physical release did not clear the restored key's hold"));
+        } finally {
+            context.runOnClient(client -> heldKey = -1);
+            key(context, forward, InputConstants.RELEASE);
+        }
+    }
+
+    private static void heldToggles(ClientGameTestContext context) {
+        boolean crouch = context.computeOnClient(client -> client.options.toggleCrouch().get());
+        boolean attack = context.computeOnClient(client -> client.options.toggleAttack().get());
+        var old = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyAttack).afkCinematics$key());
+        try {
+            context.runOnClient(client -> {
+                client.options.toggleCrouch().set(true);
+                client.options.toggleAttack().set(true);
+                client.options.keyAttack.setKey(keyboardKey(InputConstants.KEY_R));
+                KeyMapping.resetMapping();
+                KeyMapping.resetToggleKeys();
+                client.options.keyShift.setDown(true);
+                client.options.keyAttack.setDown(true);
+                require(client.options.keyShift.isDown() && client.options.keyAttack.isDown(),
+                    "Controller toggles did not latch");
+            });
+            openChat(context);
+            closeChat(context);
+            context.runOnClient(client -> {
+                for (var binding : new KeyMapping[]{client.options.keyShift, client.options.keyAttack}) {
+                    require(!binding.isDown(), "Chat restored held " + binding.getName());
+                    binding.setDown(true);
+                    require(!binding.isDown(), "Chat let a held repeat through for " + binding.getName());
+                    binding.setDown(false);
+                    binding.setDown(true);
+                    require(binding.isDown(), "Chat swallowed a fresh press for " + binding.getName());
+                    binding.setDown(false);
+                }
+                KeyMapping.resetToggleKeys();
+            });
+        } finally {
+            context.runOnClient(client -> {
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(crouch);
+                client.options.toggleAttack().set(attack);
+                client.options.keyAttack.setKey(old);
+                KeyMapping.resetMapping();
+            });
+        }
     }
 
     private static void sharedBindings(ClientGameTestContext context) {

@@ -25,13 +25,31 @@ import static dev.ohneb.afkcinematics.client.CinematicInput.suppressed;
 public final class MappedInput {
     private static final Set<InputConstants.Key> HELD_KEYS = new HashSet<>();
     private static final Map<KeyMapping, InputConstants.Key> HELD_BINDINGS = new HashMap<>();
+    private static final Set<InputConstants.Key> PRESSED_KEYS = new HashSet<>();
+    private static final Map<KeyMapping, InputConstants.Key> PRESSED_BINDINGS = new HashMap<>();
     private static int vanillaUpdates;
     private static boolean queuedWake;
 
     private MappedInput() { }
 
     static boolean busy() { return !HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty(); }
-    static void cancelWake() { queuedWake = false; }
+
+    static void resetObserved() {
+        PRESSED_KEYS.clear();
+        PRESSED_BINDINGS.clear();
+    }
+
+    static void stopped() {
+        queuedWake = false;
+        resetObserved();
+    }
+
+    // Keep only observed controller presses. A toggle's logical state outlives its release.
+    static void consumeObserved() {
+        HELD_KEYS.addAll(PRESSED_KEYS);
+        HELD_BINDINGS.putAll(PRESSED_BINDINGS);
+        resetObserved();
+    }
 
     static void hold(KeyMapping binding, InputConstants.Key key) {
         HELD_BINDINGS.put(binding, key);
@@ -62,17 +80,26 @@ public final class MappedInput {
         return vanillaUpdates == 0 && (inRetainedChat() || held(key) || !suppressed(key) && mappedWake(key));
     }
 
+    private static boolean observePress(InputConstants.Key key, boolean down) {
+        return down && vanillaUpdates == 0 && (ownsCamera() || manualControl()) && !suppressed(key);
+    }
+
     private static void blockPress(InputConstants.Key key) {
         clearBindings(key);
         if (!inRetainedChat() && mappedWake(key)) stop();
     }
 
     public static boolean blockKey(InputConstants.Key key, boolean down) {
+        boolean release = trustedRelease(down);
+        if (release) PRESSED_KEYS.remove(key);
         if (HELD_KEYS.contains(key)) {
-            if (trustedRelease(down)) HELD_KEYS.remove(key);
+            if (release) HELD_KEYS.remove(key);
             return true;
         }
-        if (!down || !claimMappedPress(key)) return held(key);
+        if (!down || !claimMappedPress(key)) {
+            if (observePress(key, down)) PRESSED_KEYS.add(key);
+            return held(key);
+        }
         HELD_KEYS.add(key);
         blockPress(key);
         return true;
@@ -81,12 +108,15 @@ public final class MappedInput {
     public static boolean blockBinding(KeyMapping binding, boolean down) {
         var access = (KeyMappingAccess)binding;
         var key = access.afkCinematics$key();
+        boolean release = trustedRelease(down);
+        if (release) PRESSED_BINDINGS.remove(binding);
         if (HELD_BINDINGS.containsKey(binding)) {
-            if (trustedRelease(down)) HELD_BINDINGS.remove(binding);
+            if (release) HELD_BINDINGS.remove(binding);
         } else if (down && claimMappedPress(key)) {
             hold(binding, key);
             blockPress(key);
         } else if (!held(key) && !suppressed(key)) {
+            if (observePress(key, down)) PRESSED_BINDINGS.put(binding, key);
             return false;
         }
         clearBinding(access);

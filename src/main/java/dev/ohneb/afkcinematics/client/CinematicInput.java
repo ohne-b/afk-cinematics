@@ -34,11 +34,12 @@ public final class CinematicInput {
     static void resetHeld() {
         pendingChat = null;
         INPUT.resetHeld();
+        MappedInput.resetObserved();
     }
 
     static void stopped() {
         pendingChat = null;
-        MappedInput.cancelWake();
+        MappedInput.stopped();
         cancelFishingUse();
     }
 
@@ -107,11 +108,12 @@ public final class CinematicInput {
         if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
-        // Preserve the source of each hold. A controller may never send a raw key release.
+        MappedInput.consumeObserved();
+        // Vanilla can restore a held physical key after a context reset without sending a press.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
             if (!binding.isDown() || binding.isUnbound() || toggleEnabled(binding)) continue;
             var key = ((KeyMappingAccess)binding).afkCinematics$key();
-            if (!suppressed(key)) MappedInput.hold(binding, key);
+            if (!suppressed(key) && !MappedInput.held(key)) INPUT.consume(token(key));
         }
         // Quarantine every shared mapping before vanilla restores physical key states.
         // The consumed keys are now known, so a single pass covers all their bindings.
