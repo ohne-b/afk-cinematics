@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.core.director;
 
+import dev.ohneb.afkcinematics.core.FishingFraming;
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Projection;
@@ -118,7 +119,7 @@ public final class CinematicSession {
         if (fishingView()) {
             framed = aimAtHook(shot, scene);
             fishingPose = framed.sample((time - shotStarted) / 1e9);
-            if (!FishingSearch.fits(fishingPose, subject, fishingTarget, fishingLens())) {
+            if (!FishingFraming.fitsLocal(fishingPose, subject, fishingTarget, fishingLens())) {
                 if (fading && !fade.prepare(time)) return continueShot(time, fishingPose);
                 return recoverFishing(shot.type(), time, fading) ? current : end();
             }
@@ -174,7 +175,7 @@ public final class CinematicSession {
         } else if (plan.scene().kind() == Scene.Kind.FISHING) {
             if (fishingTarget == null) return false;
             candidate = aimAtHook(candidate, plan.scene());
-            if (!FishingSearch.fits(candidate, subject, fishingTarget, fishingLens()))
+            if (!FishingFraming.fitsLocal(candidate, subject, fishingTarget, fishingLens()))
                 return recoverFishing(candidate.type(), time, fading);
         }
         Shot destination = validatedView(candidate, plan.scene());

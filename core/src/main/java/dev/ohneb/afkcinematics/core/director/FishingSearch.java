@@ -174,17 +174,6 @@ final class FishingSearch {
         return true;
     }
 
-    static boolean fits(Shot shot, Vec subject, Vec bobber, Projection lens) {
-        for (int i = 0; i <= 4; i++) {
-            if (!fits(shot.sample(shot.duration() * i / 4), subject, bobber, lens)) return false;
-        }
-        return true;
-    }
-
-    static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens) {
-        return FishingFraming.fitsLocal(pose, subject, bobber, lens);
-    }
-
     private CameraPath move(Shot.Type type, Vec center, Vec arm, int side, double turn) {
         if (type == Shot.Type.STILL || config.motion == CinematicConfig.Motion.STILL) {
             Vec point = center.add(arm);

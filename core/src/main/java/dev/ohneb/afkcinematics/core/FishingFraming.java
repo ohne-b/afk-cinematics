@@ -15,6 +15,13 @@ public final class FishingFraming {
         return fits(pose, subject, bobber, lens, Math.sqrt(2));
     }
 
+    public static boolean fitsLocal(Shot shot, Vec subject, Vec bobber, Projection lens) {
+        for (int i = 0; i <= 4; i++) {
+            if (!fitsLocal(shot.sample(shot.duration() * i / 4), subject, bobber, lens)) return false;
+        }
+        return true;
+    }
+
     private static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens, double widthScale) {
         return lens.fits(pose, subject, .36 * widthScale, 1.26, .98) && lens.fits(pose, bobber, .16 * widthScale, .16, .98)
             && !anglerHidesFloat(pose.position(), subject, bobber);
