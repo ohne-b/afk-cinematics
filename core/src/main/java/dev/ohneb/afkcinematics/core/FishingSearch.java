@@ -12,7 +12,7 @@ final class FishingSearch {
     private static final List<View> BANK = List.of(
         new View(86, 6.5, .15), new View(106, 8, 1.3), new View(68, 9.5, 3.2));
     private static final List<View> SHOULDER = List.of(
-        new View(137, 4.2, .4), new View(116, 5, 1.1), new View(149, 5.8, 2.2));
+        new View(137, 4.2, .4), new View(116, 5, 1.55), new View(149, 5.8, 2.2));
     private static final List<View> WATERLINE = List.of(
         new View(48, 2.8, .45), new View(63, 3.6, .75), new View(34, 4.5, 1.15));
     private static final int VIEWS = BANK.size() * 2;
@@ -96,11 +96,23 @@ final class FishingSearch {
             : 2 * view.radius() * lens.horizontal() / (length + 2);
         double axis = view.angle() > 90 ? 180 : 0;
         double scale = Math.min(1, width);
+        double offset = (view.angle() + angleOffset - axis) * scale;
+        if (type == Shot.Type.CAST_LINE) {
+            // As the float comes closer, move out past the shoulder and shorten the
+            // sweep so the player's model does not cover the line at either end.
+            offset = Math.min(offset, -Math.toDegrees(Math.atan2(1.7, length)));
+            // The higher shoulder can see over the head. Tilt down towards the water
+            // on a narrow lens to keep the near end of the cast in frame.
+            double drop = Math.clamp(focus.y() - bobber.y(), 0, view.lift() * (1 - scale) * .75);
+            focus = focus.add(new Vec(0, -drop, 0));
+            scale = Math.min(scale, length / 2);
+        }
         Shot shot = null;
-        for (int i = 0; i < 3 && shot == null; i++, scale *= .45) {
-            double angle = axis + (view.angle() + angleOffset - axis) * scale;
-            Vec radial = forward.rotateY(side * angle);
+        for (int i = 0; i < 3 && shot == null; i++) {
+            Vec radial = forward.rotateY(side * (axis + offset));
             shot = frame(type, center, focus, radial, side, scale, view.radius() * distanceScale);
+            scale *= .35;
+            offset *= .35;
         }
         if (shot == null) return null;
         Scene scene = new Scene(bobber, shot.start(), Scene.Kind.FISHING, 0);
@@ -125,9 +137,22 @@ final class FishingSearch {
     private boolean fits(CameraPath path, Vec focus) {
         for (int i = 0; i <= 4; i++) {
             Pose eye = Pose.lookingAt(path.at(i / 4.0), focus);
-            if (!lens.fits(eye, subject, .6, 1.3, .88) || !lens.fits(eye, bobber, .45, .35, .88)) return false;
+            if (!lens.fits(eye, subject, .6, 1.3, .88) || !lens.fits(eye, bobber, .45, .35, .88)
+                || anglerHidesFloat(eye.position())) return false;
         }
         return true;
+    }
+
+    // Terrain queries exclude the player. Check the closest horizontal approach
+    // of the float's sightline to the standing player's silhouette separately.
+    private boolean anglerHidesFloat(Vec eye) {
+        Vec line = eye.subtract(bobber), cast = subject.subtract(bobber);
+        double squared = line.x() * line.x() + line.z() * line.z();
+        double along = line.x() * cast.x() + line.z() * cast.z();
+        if (along <= 0 || along >= squared) return false;
+        double t = along / squared;
+        Vec offset = line.scale(t).subtract(cast);
+        return Math.hypot(offset.x(), offset.z()) < .42 && offset.y() < .7 && offset.y() > -1.2;
     }
 
     private CameraPath move(Shot.Type type, Vec center, Vec arm, int side, double turn) {

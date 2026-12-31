@@ -88,6 +88,28 @@ class FishingCompositionTest {
         }
     }
 
+    @Test void theShoulderViewSeesPastThePlayerEvenWhenTheFloatIsClose() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.CAST_LINE);
+        config.pace = CinematicConfig.Pace.LONG;
+        var rig = new MovingGeometry(new Water(), Vec.ZERO, 0);
+        for (double aspect : new double[]{.5, 16.0 / 9}) {
+            rig.viewport(30, aspect, true, .6, 1.3);
+            for (double length : new double[]{.55, 1, 3, 8, 23.5}) {
+                Vec bobber = new Vec(0, .1, length);
+                var shot = plan(bobber, config, rig, new ShotHistory(), new Random(11)).shot();
+                for (int step = 0; step <= 20; step++) {
+                    Vec eye = shot.sample(shot.duration() * step / 20).position();
+                    assertTrue(eye.z() < PLAYER.z());
+                    for (int i = 0; i <= 160; i++) {
+                        Vec ray = bobber.lerp(eye, i / 160.0);
+                        if (ray.y() < 1.8) assertTrue(Math.hypot(ray.x(), ray.z()) > .3);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void aCustomLensChangesThePlannedRouteBeforeCheckingTerrain() {
         var config = new CinematicConfig();
         config.shots = EnumSet.of(Shot.Type.ANGLER);
