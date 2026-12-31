@@ -5,11 +5,9 @@ import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
-import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
@@ -170,13 +168,13 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
                 for (int tick = 0; System.nanoTime() - started < duration * 1_000_000_000L; tick++) {
                     Shot latestShot = context.computeOnClient(client -> {
                         require(AfkCinematics.showing(), "Natural scenery stopped unexpectedly: " + cameraStop);
-                        var camera = camera(client);
-                        var point = WorldGeometry.point(camera.position());
+                        var view = cameraPose(client);
+                        var point = view.position();
                         var geometry = new WorldGeometry(client.level, AfkCinematics.underwater());
                         if (playerView) geometry = geometry.forScene(null);
                         require(Scene.inRange(point, playerPose.position()) && geometry.clear(point, point),
                             "Natural camera left the validated range or clipped terrain");
-                        if (playerView) checkPlayerFrame(client, geometry, new Pose(point, camera.yRot(), camera.xRot()));
+                        if (playerView) checkPlayerFrame(client, geometry, view);
                         require(WorldGeometry.point(client.player.position()).distance(playerPose.position()) < 0.0001
                             && client.player.getYRot() == playerPose.yaw() && client.player.getXRot() == playerPose.pitch(),
                             "Natural scenery changed the player pose");
@@ -213,23 +211,6 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
             context.waitTicks(3);
             context.runOnClient(client -> require(!AfkCinematics.ownsCamera(), "Disconnecting during a shot retained camera ownership"));
         } catch (Exception exception) { throw new AssertionError(exception); }
-    }
-
-    private static void checkPlayerFrame(Minecraft client, WorldGeometry geometry, Pose view) {
-        require(!AfkCinematics.manualControl() && !AfkCinematics.scenery(), "Expected an automatic player view");
-        var player = client.player;
-        var window = client.getWindow();
-        double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
-        double fov = fieldOfView(client, true);
-        Vec center = WorldGeometry.point(player.getBoundingBox().getCenter());
-        require(ViewQuality.frames(view, center, player.getBbWidth(), player.getBbHeight(), fov, aspect, true),
-            "Letterboxed player capture cropped the body at FOV " + fov + " from " + view);
-        require(geometry.visible(view.position(), WorldGeometry.point(player.getEyePosition())),
-            "Terrain hid the player's eyes from " + view);
-        if (revealedShot != null && revealedShot.type() == Shot.Type.PORTRAIT) {
-            Vec shins = WorldGeometry.point(player.position().add(0, player.getBbHeight() * .15, 0));
-            require(geometry.visible(view.position(), shins), "Foreground cropped the player portrait from " + view);
-        }
     }
 
     private static Pose fishingBank(ServerLevel level) {

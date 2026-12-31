@@ -74,8 +74,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             });
             screenshot(context, "fishing-angler");
             var releaseCapture = context.computeOnClient(client -> AfkCinematics.holdForScreenshot());
-            var heldView = context.computeOnClient(client -> new dev.ohneb.afkcinematics.core.Pose(
-                WorldGeometry.point(camera(client).position()), camera(client).yRot(), camera(client).xRot()));
+            var heldView = context.computeOnClient(TestSupport::cameraPose);
             BlockPos obstruction = context.computeOnClient(client -> {
                 var angler = client.player.position().add(0, client.player.getBbHeight() * .65, 0);
                 var view = camera(client).position();

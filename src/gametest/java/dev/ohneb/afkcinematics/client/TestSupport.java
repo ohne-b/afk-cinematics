@@ -1,8 +1,11 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import dev.ohneb.afkcinematics.testmixin.KeyboardInvoker;
 import dev.ohneb.afkcinematics.testmixin.MouseInvoker;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -112,6 +115,28 @@ public final class TestSupport {
         *///?} else {
         return client.gameRenderer.getMainCamera();
         //?}
+    }
+
+    static Pose cameraPose(Minecraft client) {
+        var camera = camera(client);
+        return new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
+    }
+
+    static void checkPlayerFrame(Minecraft client, WorldGeometry geometry, Pose view) {
+        require(!AfkCinematics.manualControl() && !AfkCinematics.scenery(), "Expected an automatic player view");
+        var player = client.player;
+        var window = client.getWindow();
+        double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
+        double fov = fieldOfView(client, true);
+        Vec center = WorldGeometry.point(player.getBoundingBox().getCenter());
+        require(ViewQuality.frames(view, center, player.getBbWidth(), player.getBbHeight(), fov, aspect, AfkCinematics.config().letterbox),
+            "Rendered camera cropped the body at FOV " + fov + " from " + view);
+        require(geometry.visible(view.position(), WorldGeometry.point(player.getEyePosition())),
+            "Terrain hid the player's eyes from " + view);
+        if (AfkCinematics.active().session.type() == Shot.Type.PORTRAIT) {
+            Vec shins = WorldGeometry.point(player.position().add(0, player.getBbHeight() * .15, 0));
+            require(geometry.visible(view.position(), shins), "Foreground cropped the player portrait from " + view);
+        }
     }
 
     public static boolean hidden(Minecraft client) {

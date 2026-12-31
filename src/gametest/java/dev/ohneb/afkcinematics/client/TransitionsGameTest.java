@@ -1,6 +1,5 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -57,8 +56,7 @@ public final class TransitionsGameTest implements FabricClientGameTest {
                 }
                 context.runOnClient(client -> {
                     require(AfkCinematics.showing(), "Cinematic stopped during a complete shot transition");
-                    var camera = camera(client);
-                    var pose = new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
+                    var pose = cameraPose(client);
                     long query = System.nanoTime();
                     require(new WorldGeometry(client.level).clear(pose.position(), pose.position()), "Camera entered an obstruction");
                     long duration = System.nanoTime() - query;

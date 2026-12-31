@@ -152,8 +152,7 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
                 require(animal != null && animal.getUUID().equals(wildlife.animal().uuid()), "Wildlife identity changed");
                 Vec center = WorldGeometry.point(animal.getBoundingBox().getCenter());
                 if (center.distance(wildlife.focus()) < .9) return false;
-                var camera = camera(client);
-                Pose view = new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
+                Pose view = cameraPose(client);
                 var window = client.getWindow();
                 double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
                 require(ViewQuality.frames(view, center, animal.getBbWidth(), animal.getBbHeight(),
