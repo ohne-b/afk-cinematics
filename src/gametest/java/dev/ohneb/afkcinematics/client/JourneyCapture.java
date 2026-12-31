@@ -36,7 +36,7 @@ final class JourneyCapture {
     static void run(ClientGameTestContext context, String label, boolean boat) {
         Path directory = Path.of(System.getProperty("afkcinematics.test.artifacts"), "cinematography-" + label);
         var rows = new ArrayList<String>();
-        rows.add("nanoseconds,x,y,z,yaw,pitch,opacity,playerX,playerY,playerZ,type");
+        rows.add("nanoseconds,x,y,z,yaw,pitch,cut,playerX,playerY,playerZ,type");
         var frames = new ArrayList<String>();
         frames.add("file,nanoseconds");
         var origin = new AtomicReference<Vec3>();
@@ -111,7 +111,7 @@ final class JourneyCapture {
                     cameraStop = null;
                 });
                 key(context, InputConstants.KEY_W, InputConstants.PRESS);
-            manual(context);
+                manual(context);
                 context.waitFor(client -> AfkCinematics.showing(), 100);
                 org.slf4j.LoggerFactory.getLogger("JourneyCapture").info("Journey capture started: {}", label);
                 long started = System.nanoTime();

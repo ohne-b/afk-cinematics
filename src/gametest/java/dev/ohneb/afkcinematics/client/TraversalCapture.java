@@ -25,7 +25,7 @@ final class TraversalCapture {
     static void run(ClientGameTestContext context, String label, boolean steep) {
         var directory = Path.of(System.getProperty("afkcinematics.test.artifacts"), "cinematography-" + label);
         var rows = new ArrayList<String>();
-        rows.add("nanoseconds,x,y,z,yaw,pitch,opacity,playerX,playerY,playerZ,grounded,type");
+        rows.add("nanoseconds,x,y,z,yaw,pitch,cut,playerX,playerY,playerZ,grounded,type");
         var frames = new ArrayList<String>();
         var timings = new ArrayList<String>();
         timings.add("operation,nanoseconds");
