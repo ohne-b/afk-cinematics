@@ -19,29 +19,27 @@ public interface Geometry {
     /** Bound both the moving aim and any subjects that must stay visible independently of it. */
     default boolean valid(Shot shot, Vec entry, Vec... subjects) {
         if (entry.distance(shot.start()) > 16) return false;
-        if (!entry.equals(shot.start()) && !validCurve(entry, entry.lerp(shot.start(), .5), shot.start(),
+        if (!entry.equals(shot.start()) && !validCurve(CameraPath.line(entry, shot.start()),
             shot.focusStart(), shot.focusStart(), subjects, 5)) return false;
-        return validCurve(shot.start(), shot.control(), shot.end(), shot.focusStart(), shot.focusEnd(), subjects, 5);
+        return validCurve(shot.path(), shot.focusStart(), shot.focusEnd(), subjects, 5);
     }
 
-    private boolean validCurve(Vec start, Vec control, Vec end, Vec focusStart, Vec focusEnd,
-                               Vec[] subjects, int splits) {
-        Vec left = start.lerp(control, .5), right = control.lerp(end, .5);
-        Vec middle = left.lerp(right, .5), focus = focusStart.lerp(focusEnd, .5);
+    private boolean validCurve(CameraPath path, Vec focusStart, Vec focusEnd, Vec[] subjects, int splits) {
+        CameraPath.Split halves = path.split(.5);
+        Vec middle = halves.left().end(), focus = focusStart.lerp(focusEnd, .5);
 
-        // A quadratic stays inside its control triangle. A sightline interpolates its
-        // endpoints, so padding by the greater endpoint excursion encloses its sweep.
-        double cameraMargin = Math.max(middle.distance(control), Math.max(middle.distance(start), middle.distance(end)));
+        // A sightline interpolates its endpoints. Bound both excursions, including
+        // the entire camera control hull, before testing a single padded sightline.
+        double cameraMargin = path.reachFrom(middle);
         double margin = Math.max(cameraMargin, Math.max(focus.distance(focusStart), focus.distance(focusEnd)));
         if (margin <= .1 || splits == 0) {
-            double bend = middle.distance(start.lerp(end, .5));
-            if (clear(start, end, bend) && visible(middle, focus, margin)
+            if (clear(path.start(), path.end(), path.chordMargin()) && visible(middle, focus, margin)
                 && subjectsVisible(middle, focus, cameraMargin, subjects)) return true;
             // A coarse padded bound can touch an obstacle even on a clear route.
             if (splits == 0 || margin == 0) return false;
         }
-        return validCurve(start, left, middle, focusStart, focus, subjects, splits - 1)
-            && validCurve(middle, right, end, focus, focusEnd, subjects, splits - 1);
+        return validCurve(halves.left(), focusStart, focus, subjects, splits - 1)
+            && validCurve(halves.right(), focus, focusEnd, subjects, splits - 1);
     }
 
     private boolean subjectsVisible(Vec camera, Vec focus, double margin, Vec[] subjects) {

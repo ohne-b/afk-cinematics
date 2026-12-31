@@ -209,7 +209,7 @@ public final class CinematicSession {
             return projection.pan(candidate, subject, bodyWidth, bodyHeight);
         if (view.kind() != Scene.Kind.FISHING || fishingTarget == null) return candidate;
         Vec shift = fishingTarget.subtract(view.focus()).scale(FishingSearch.weight(candidate.type()));
-        return new Shot(candidate.type(), candidate.start(), candidate.control(), candidate.end(),
+        return new Shot(candidate.type(), candidate.path(),
             candidate.focusStart().add(shift), candidate.focusEnd().add(shift), candidate.duration());
     }
 

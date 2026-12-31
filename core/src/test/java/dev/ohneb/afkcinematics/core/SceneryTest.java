@@ -63,7 +63,7 @@ class SceneryTest {
             config.shots = EnumSet.of(type);
             Shot shot = new ShotSearch(elevated, 0, config, null, new Random(3)).next(open);
             assertNotNull(shot);
-            assertEquals(shot.start(), shot.control(), type + " changed position at an elevated viewpoint");
+            assertEquals(CameraPath.line(shot.start(), shot.start()), shot.path(), type + " changed position at an elevated viewpoint");
             assertEquals(shot.start(), shot.end(), type + " drifted downward");
             assertNull(new ShotSearch(elevated, 0, config, null, new Random(3)).next(ledge),
                 "Clamping must not place the camera inside a ledge");

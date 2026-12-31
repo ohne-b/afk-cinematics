@@ -167,7 +167,6 @@ public final class WorldGeometryGameTest implements FabricClientGameTest {
 
     private static Vec recordedPoint(Shot shot, double time) {
         // Preserve the original failure's timing independently of the current motion profile.
-        double t = Pose.ease(time);
-        return shot.start().scale((1 - t) * (1 - t)).add(shot.control().scale(2 * t * (1 - t))).add(shot.end().scale(t * t));
+        return shot.path().at(Pose.ease(time));
     }
 }

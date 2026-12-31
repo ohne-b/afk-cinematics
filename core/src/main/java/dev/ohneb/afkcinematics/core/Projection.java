@@ -137,7 +137,7 @@ record Projection(double horizontal, double vertical) {
                 low = scale;
             } else high = scale;
         }
-        return new Shot(shot.type(), shot.start(), shot.control(), shot.end(),
+        return new Shot(shot.type(), shot.path(),
             subject.lerp(shot.focusStart(), low), subject.lerp(shot.focusEnd(), low), shot.duration());
     }
 }
