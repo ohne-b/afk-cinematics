@@ -2,19 +2,24 @@ package dev.ohneb.afkcinematics.core;
 
 public record Shot(Type type, CameraPath path, Vec focusStart, Vec focusEnd, double duration) {
     public enum Type {
-        ARC, DOLLY, DRIFT, CRANE, OVERHEAD, FLYOVER, LOW_PASS, REVEAL, FLY_THROUGH, TRAVERSE, PAN, STILL,
-        DIAGONAL_GLIDE, RISING_PASS, DESCENDING_PASS, PULL_AWAY, TRAIL, ESCORT, LEAD, WIDE_TRACK,
-        ANGLER, CAST_LINE, FLOAT, LOW_ESCORT, HIGH_TRAIL, BROADSIDE, PASS_BY, OVERLOOK;
+        ARC, DOLLY, DRIFT, CRANE, OVERHEAD(Use.SCENERY), FLYOVER, LOW_PASS, REVEAL,
+        FLY_THROUGH(Use.SCENERY), TRAVERSE(Use.SCENERY), PAN, STILL,
+        DIAGONAL_GLIDE(Use.SCENERY), RISING_PASS(Use.SCENERY), DESCENDING_PASS(Use.SCENERY), PULL_AWAY(Use.SCENERY),
+        TRAIL(Use.TRAVEL), ESCORT(Use.TRAVEL), LEAD(Use.TRAVEL), WIDE_TRACK(Use.TRAVEL),
+        ANGLER(Use.FISHING), CAST_LINE(Use.FISHING), FLOAT(Use.FISHING),
+        LOW_ESCORT(Use.TRAVEL), HIGH_TRAIL(Use.TRAVEL), BROADSIDE(Use.TRAVEL), PASS_BY(Use.TRAVEL), OVERLOOK(Use.TRAVEL);
+
+        private enum Use { SHARED, SCENERY, TRAVEL, FISHING }
+        private final Use use;
+
+        Type() { this(Use.SHARED); }
+        Type(Use use) { this.use = use; }
+
         public boolean fixedTravel() { return this == PASS_BY || this == OVERLOOK; }
-        public boolean fishingOnly() { return this == ANGLER || this == CAST_LINE || this == FLOAT; }
-        public boolean travelOnly() {
-            return this == TRAIL || this == ESCORT || this == LEAD || this == WIDE_TRACK
-                || this == LOW_ESCORT || this == HIGH_TRAIL || this == BROADSIDE || fixedTravel();
-        }
-        public boolean sceneryOnly() {
-            return this == OVERHEAD || this == FLY_THROUGH || this == TRAVERSE
-                || this == DIAGONAL_GLIDE || this == RISING_PASS || this == DESCENDING_PASS || this == PULL_AWAY;
-        }
+        public boolean fishingOnly() { return use == Use.FISHING; }
+        public boolean travelOnly() { return use == Use.TRAVEL; }
+        public boolean sceneryOnly() { return use == Use.SCENERY; }
+        public boolean supportsAfk(boolean scenery) { return use == Use.SHARED || scenery && sceneryOnly(); }
     }
 
     public Shot {
