@@ -18,9 +18,8 @@ final class CameraMove {
         var move = new CameraMove(scene, type, offset, amount, random.nextBoolean() ? 1 : -1);
         double sweep = type == Shot.Type.ARC ? 58 + random.nextDouble() * 18 : 0;
         double duration = pace.minimumSeconds + random.nextDouble() * (pace.maximumSeconds - pace.minimumSeconds);
-        if (type == Shot.Type.PAN) return move.pan(duration);
-        Shot take = move.path(sweep).cutAfter(duration);
-        if (type != Shot.Type.STILL && take.start().distance(take.end()) < .01) return null;
+        Shot take = move.path(sweep, duration);
+        if (type != Shot.Type.STILL && type != Shot.Type.PAN && take.start().distance(take.end()) < .01) return null;
         return take;
     }
 
@@ -41,52 +40,103 @@ final class CameraMove {
 
     private Vec opening(Vec offset) {
         return switch (type) {
-            case PULL_AWAY -> new Vec(offset.x() * .65, offset.y(), offset.z() * .65);
+            case PULL_AWAY -> new Vec(offset.x() * .52, offset.y(), offset.z() * .52);
             case LOW_PASS -> new Vec(offset.x(), scenery ? .25 : -.6, offset.z());
             case DESCENDING_PASS, FLYOVER -> water ? offset
                 : new Vec(offset.x(), Math.max(offset.y(), scenery ? 6 : 4), offset.z());
             case REVEAL -> {
-                double scale = Math.min(1, 7 / Math.hypot(offset.x(), offset.z()));
-                yield new Vec(offset.x() * scale, Math.min(offset.y(), 1.2), offset.z() * scale);
+                double scale = Math.min(1, (scenery ? 6 : 5.5) / Math.hypot(offset.x(), offset.z()));
+                yield new Vec(offset.x() * scale, scenery ? Math.min(offset.y(), .7) : -.35, offset.z() * scale);
             }
             default -> offset;
         };
     }
 
-    private Shot path(double sweep) {
+    private Shot path(double sweep, double duration) {
         return switch (type) {
-            case ARC -> arc(sweep);
-            case DOLLY -> dolly();
-            case DRIFT, LOW_PASS -> {
-                double tracking = type == Shot.Type.LOW_PASS ? .5 : .35;
-                yield slide(lateral.scale(scenery ? 6 : 4.5), scenery ? tracking : 0);
-            }
-            case CRANE -> crane();
-            case OVERHEAD -> {
-                Vec above = forward.scale(-3).rotateY(15 * side).add(new Vec(0, water ? 2.2 : 8, 0));
-                yield slide(above.subtract(start), 0);
-            }
-            case FLYOVER -> {
-                double distance = Math.min(aerial ? 12 : scenery ? 7.5 : 4.5, Math.max(0, radius - (scenery ? 1.25 : 5.5)));
-                yield slide(forward.scale(distance), scenery ? 1 : 0);
-            }
-            case FLY_THROUGH, TRAVERSE -> {
-                Vec direction = type == Shot.Type.TRAVERSE ? lateral : forward;
-                yield slide(direction.scale(aerial ? 14 : water ? 7 : 10), 1);
-            }
-            case DIAGONAL_GLIDE -> slide(forward.scale(.8).add(lateral.scale(.6)).scale(driveDistance()), 1);
-            case RISING_PASS, DESCENDING_PASS -> {
-                double lift = (water ? 1 : 4) * (type == Shot.Type.RISING_PASS ? 1 : -1);
-                yield slide(forward.scale(driveDistance()).add(new Vec(0, lift, 0)), 1);
-            }
-            case PULL_AWAY -> slide(forward.scale(-driveDistance()), 1);
-            case REVEAL -> slide(forward.scale(-4).add(new Vec(0, water ? 1 : scenery ? 3.5 : 2.5, 0)), 0);
-            case STILL -> fixedFocus(start, start, start, start);
+            case ARC -> arc(sweep).cutAfter(duration);
+            case DOLLY -> dolly().cutAfter(duration);
+            case CRANE -> crane().cutAfter(duration);
+            case PAN -> pan(duration);
+            case STILL -> fixedFocus(start, start, start, start).cutAfter(duration);
+            case LOW_PASS, DRIFT -> trackingPass(duration);
+            case REVEAL -> reveal(duration);
+            case OVERHEAD -> overhead(duration);
+            case FLYOVER -> scenery ? drive(duration) : flyover(duration);
+            case FLY_THROUGH, TRAVERSE, DIAGONAL_GLIDE, RISING_PASS, DESCENDING_PASS, PULL_AWAY -> drive(duration);
             default -> throw new IllegalArgumentException("Unsupported camera move " + type);
         };
     }
 
-    private double driveDistance() { return aerial ? 12 : water ? 5 : 8; }
+    /** Move along the ground without pitching the camera up and down as the foreground crosses. */
+    private Shot trackingPass(double duration) {
+        boolean low = type == Shot.Type.LOW_PASS;
+        Vec across = lateral.scale(water ? 5 : scenery ? 10 : 7);
+        Vec push = forward.scale(Math.min(radius * .35, low ? 3 : 1.5));
+        // A low pass approaches the subject diagonally. A drift bows inward and out again.
+        Vec first = across.scale(.32).add(push.scale(low ? .6 : .8));
+        Vec second = across.scale(.66).add(push);
+        Vec end = low ? across.add(push) : across;
+        return curve(first, second, end, scenery ? (low ? .6 : .35) : 0, duration);
+    }
+
+    private Shot reveal(double duration) {
+        // Start near the horizon and clear the foreground before pulling back into the wide.
+        Vec rise = new Vec(0, water ? 1 : 5, 0);
+        Vec away = forward.scale(-5.5).add(lateral.scale(2.5));
+        return curve(rise.scale(.5).add(away.scale(.12)), rise.scale(.9).add(away.scale(.52)),
+            rise.add(away), 0, duration);
+    }
+
+    private Shot overhead(double duration) {
+        // Leave some horizontal separation at the top so yaw never crosses the pole.
+        Vec up = new Vec(0, (water ? 2.2 : 10) - start.y(), 0);
+        Vec inward = forward.scale(radius - 2.5);
+        Vec swing = lateral.scale(1.7);
+        return curve(up.scale(.46).add(inward.scale(.22)), up.scale(.9).add(inward.scale(.56)).add(swing),
+            up.add(inward).add(swing.scale(.7)), 0, duration);
+    }
+
+    private Shot flyover(double duration) {
+        Vec push = forward.scale(Math.min(radius * .75, 7));
+        Vec across = lateral.scale(7);
+        Vec climb = new Vec(0, 1.5, 0);
+        return curve(push.scale(.5).add(across.scale(.16)).add(climb.scale(.6)),
+            push.scale(.85).add(across.scale(.56)).add(climb), push.add(across).add(climb), 0, duration);
+    }
+
+    /** Fit the whole gesture to each pace. Short takes have smaller moves, never faster ones. */
+    private Shot curve(Vec first, Vec second, Vec end, double tracking, double duration) {
+        double scale = amount * duration / FULL_LENGTH;
+        Vec eye = subject.add(start);
+        var path = new CameraPath(eye, subject.add(limit(start.add(first))), subject.add(limit(start.add(second))),
+            subject.add(limit(start.add(end)))).scaleAbout(eye, scale);
+        Vec aim = subject.add(path.end().subtract(eye).scale(tracking));
+        return new Shot(type, path, subject, aim, duration);
+    }
+
+    /** Match camera and aim displacement exactly for a straight drive with a stable horizon. */
+    private Shot drive(double duration) {
+        double distance = aerial ? 20 : water ? 7 : 14;
+        Vec movement = switch (type) {
+            case FLYOVER -> forward.scale(Math.min(distance, Math.max(0, radius - 1.25)));
+            case FLY_THROUGH -> forward.scale(distance);
+            case TRAVERSE -> lateral.scale(distance);
+            case DIAGONAL_GLIDE -> forward.scale(.8 * distance).add(lateral.scale(.6 * distance));
+            case RISING_PASS, DESCENDING_PASS -> {
+                double lift = (water ? 1 : 5) * (type == Shot.Type.RISING_PASS ? 1 : -1);
+                yield forward.scale(distance).add(new Vec(0, lift, 0));
+            }
+            case PULL_AWAY -> forward.scale(-distance);
+            default -> throw new IllegalArgumentException("Unsupported drive " + type);
+        };
+        Vec delta = limit(start.add(movement)).subtract(start).scale(amount);
+        Vec eye = subject.add(start);
+        // Keep the aim above the ground throughout a descending pass.
+        Vec aim = type == Shot.Type.DESCENDING_PASS ? subject.add(new Vec(0, -delta.y(), 0)) : subject;
+        var path = CameraPath.line(eye, eye.add(delta));
+        return new Shot(type, path, aim, aim.add(delta), FULL_LENGTH).cutAfter(duration);
+    }
 
     /** Scale the pan to the working distance so distant panoramas still turn visibly. */
     private Shot pan(double duration) {
@@ -133,16 +183,6 @@ final class CameraMove {
     private Shot fixedFocus(Vec from, Vec first, Vec second, Vec end) {
         var path = new CameraPath(subject.add(from), subject.add(first), subject.add(second), subject.add(end));
         return new Shot(type, path, subject, subject, FULL_LENGTH);
-    }
-
-    /** Tracking 0 locks onto the subject. Tracking 1 keeps the camera facing the same direction. */
-    private Shot slide(Vec movement, double tracking) {
-        Vec delta = limit(start.add(movement)).subtract(start).scale(amount);
-        Vec camera = subject.add(start);
-        // Keep the aim above the ground throughout a descending pass.
-        Vec focus = type == Shot.Type.DESCENDING_PASS ? subject.add(new Vec(0, -delta.y(), 0)) : subject;
-        return new Shot(type, camera, camera.add(delta.scale(.5)), camera.add(delta),
-            focus, focus.add(delta.scale(tracking)), FULL_LENGTH);
     }
 
     private Vec limit(Vec offset) {

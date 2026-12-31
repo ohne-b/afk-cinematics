@@ -58,4 +58,39 @@ class CameraDirectionTest {
             assertTrue(Math.abs(far.sample(0).yaw()) * 2 > .85 * far.duration());
         }
     }
+
+    @Test void shortRevealsRiseAndThenPullAwayAtEveryPace() {
+        for (var pace : CinematicConfig.Pace.values()) {
+            for (var scene : new Scene[]{PLAYER, LAND}) {
+                Shot shot = move(scene, Shot.Type.REVEAL, 10, pace, 3);
+                Vec opening = shot.path().first().subtract(shot.start());
+                Vec finish = shot.end().subtract(shot.path().second());
+                assertTrue(opening.y() > 2 * Math.abs(opening.z()), pace.name());
+                assertTrue(finish.y() > 0 && finish.y() < Math.abs(finish.z()) / 2);
+                assertTrue(shot.start().length() < shot.end().length());
+            }
+        }
+    }
+
+    @Test void compoundMovesNeverReverseOrJumpEvenOnShortCutsAtLowFrameRates() {
+        for (var pace : CinematicConfig.Pace.values()) {
+            for (var type : new Shot.Type[]{Shot.Type.DRIFT, Shot.Type.LOW_PASS, Shot.Type.REVEAL,
+                    Shot.Type.OVERHEAD, Shot.Type.FLYOVER}) {
+                for (double radius : new double[]{5.5, 7, 10, 14}) {
+                    Shot shot = move(type == Shot.Type.OVERHEAD ? LAND : PLAYER, type, radius, pace, 42);
+                    Pose previous = shot.sample(0);
+                    Vec chord = shot.end().subtract(shot.start());
+                    for (int frame = 1; frame <= shot.duration() * 10; frame++) {
+                        Pose next = shot.sample(frame / 10.0);
+                        Vec step = next.position().subtract(previous.position());
+                        assertTrue(chord.dot(step) > 0, type.name());
+                        assertTrue(step.length() < .045, type.name());
+                        assertTrue(Math.abs(Math.IEEEremainder(next.yaw() - previous.yaw(), 360)) < .55, type.name());
+                        assertTrue(Math.abs(next.pitch() - previous.pitch()) < .55, type.name());
+                        previous = next;
+                    }
+                }
+            }
+        }
+    }
 }
