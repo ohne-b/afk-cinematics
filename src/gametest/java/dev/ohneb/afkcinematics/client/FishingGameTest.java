@@ -113,7 +113,8 @@ public final class FishingGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> CinematicMusic.manages(), 80);
             context.waitFor(client -> AfkCinematics.showing(), 60);
-            context.runOnClient(client -> checkRebound());
+            var firstCast = context.computeOnClient(client -> client.player.fishing);
+            context.runOnClient(client -> checkRebound(null));
             Shot waitingTake = context.computeOnClient(client -> revealedShot);
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
@@ -184,6 +185,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             var manualOwner = (CinematicSession)context.computeOnClient(client -> cameraOwner());
             context.waitFor(client -> manualOwner.fishingView(), 100);
             context.runOnClient(client -> {
+                checkRebound(firstCast);
                 // Simulate a removal packet after tick planning but before render extraction.
                 FishingHook hook = client.player.fishing;
                 try {
@@ -228,7 +230,7 @@ public final class FishingGameTest implements FabricClientGameTest {
         }
     }
 
-    private static void checkRebound() {
+    private static void checkRebound(FishingHook previous) {
         var owner = AfkCinematics.active();
         require(owner != null && owner.sameCast(), "Missing cast before the bite");
         var hook = owner.context.player.fishing;
@@ -241,9 +243,9 @@ public final class FishingGameTest implements FabricClientGameTest {
             double lifted = subject.y() + aim + .30;
             hook.setPos(position.x, lifted, position.z);
             hook.yOld = lifted;
-            require(FishingActivity.hook(owner.context.player, owner.context.world) == null,
-                "A high float started a new cast");
-            require(owner.validActivity(), "The rebound lost the current cast");
+            require(hook != previous && FishingActivity.hook(owner.context.player, owner.context.world, previous) == null,
+                "A new float inherited the previous cast's rebound allowance");
+            require(owner.sameCast() && owner.validActivity(), "The rebound lost the current cast");
             require(CinematicInput.allowActivityUse(), "The rebound blocked the rod");
             require(FishingActivity.target(hook, .5F, subject).y() == aim, "The aim rose with the float");
             hook.setPos(position.x, lifted + .25, position.z);
