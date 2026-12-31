@@ -2,6 +2,7 @@ package dev.ohneb.afkcinematics.core;
 
 import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,6 +43,53 @@ class SleepTest {
         assertNull(find(new SleepSearch(BED, 0, config, new ShotHistory(), new Random(1)), cramped));
         config.shots = EnumSet.of(Shot.Type.TRAIL);
         assertNull(find(new SleepSearch(BED, 0, config, new ShotHistory(), new Random(1)), OPEN));
+    }
+
+    @Test void freshSleepsVaryBothTheMoveAndTheBedAngle() {
+        var config = new CinematicConfig();
+        var moves = EnumSet.noneOf(Shot.Type.class);
+        var angles = new HashSet<Long>();
+        var random = new Random(7);
+        for (int i = 0; i < 48; i++) {
+            var shot = find(new SleepSearch(BED, 0, config, new ShotHistory(), random), OPEN).shot();
+            moves.add(shot.type());
+            angles.add(Math.round(shot.sample(0).yaw()));
+        }
+        assertEquals(EnumSet.of(Shot.Type.DOLLY, Shot.Type.DRIFT), moves);
+        assertTrue(angles.size() >= 6);
+    }
+
+    @Test void compareBothBackgroundsAndAvoidRepeatingThePreviousView() {
+        var world = new Geometry() {
+            public boolean clear(Vec a, Vec b, double margin) { return true; }
+            public boolean visible(Vec a, Vec b, double margin) { return true; }
+            public double viewQuality(Pose view) { return view.position().x() > 0 ? 6 : 5; }
+        };
+        var config = new CinematicConfig();
+        var history = new ShotHistory();
+        var first = find(new SleepSearch(BED, 0, config, history, new Random(8)), world);
+        assertTrue(first.shot().start().x() > 0);
+        history.add(first.scene(), first.shot());
+        var next = find(new SleepSearch(BED, 0, config, history, new Random(8)), world);
+        assertTrue(next.shot().start().x() < 0);
+        assertNotEquals(first.shot().type(), next.shot().type());
+    }
+
+    @Test void lensChangesAdjustTheDistanceWithoutChangingTheBedDirection() {
+        var config = new CinematicConfig();
+        config.useGameFov = false;
+        double previous = Double.POSITIVE_INFINITY;
+        for (int fov : new int[]{30, 70, 90, 140}) {
+            config.customFov = fov;
+            Vec start = find(new SleepSearch(BED, 0, config, new ShotHistory(), new Random(3)), OPEN).shot().start();
+            assertTrue(start.distance(BED) < previous);
+            previous = start.distance(BED);
+            for (int bearing = 90; bearing <= 270; bearing += 90) {
+                var shot = find(new SleepSearch(BED, bearing, config, new ShotHistory(), new Random(3)), OPEN).shot();
+                Vec expected = BED.add(start.subtract(BED).rotateY(bearing));
+                assertEquals(0, expected.distance(shot.start()), 1e-10);
+            }
+        }
     }
 
     @Test void longerPaceDoesNotSpeedUpTheCamera() {
@@ -88,10 +136,15 @@ class SleepTest {
     @Test void handoffRechecksTheFutureSightlineToTheFootOfTheBed() {
         var world = new Geometry() {
             boolean blocked;
+            Vec start;
             public boolean clear(Vec a, Vec b, double margin) { return true; }
+            public boolean available(Scene scene, Vec eye) {
+                start = scene.vantage();
+                return true;
+            }
             public boolean visible(Vec a, Vec b, double margin) {
                 // Both the center and the opening frame stay clear.
-                return !blocked || b.z() > -.6 || Math.abs(a.x()) < 3.5;
+                return !blocked || b.z() > -.6 || a.distance(start) < .1;
             }
         };
         var config = new CinematicConfig();
