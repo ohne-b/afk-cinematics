@@ -109,6 +109,48 @@ class TravelZoomTest {
         }
     }
 
+    @Test void aLaunchKeepsTheGliderInShotWhileTheExpiredPanTracksThroughAZoomAndTurn() {
+        for (double reserve : new double[]{.85, 1}) {
+            var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);
+            rig.framing(Scene.Kind.FLIGHT, true);
+            rig.course(0);
+            var config = new CinematicConfig();
+            config.letterbox = true;
+            config.shots = EnumSet.of(Shot.Type.PASS_BY);
+            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0,
+                config, rig, new Random(3), Scene.Kind.FLIGHT);
+            Vec rider = Vec.ZERO;
+            int take = 0;
+            for (int tick = 0; tick <= 120; tick++) {
+                long now = tick * 50_000_000L;
+                double fov = tick < 20 ? 70 : 30;
+                session.viewport(fov * reserve, .5, true, .36, .42);
+                session.tick(now);
+                double bearing = -4.5 * Math.clamp(tick - 20, 0, 20);
+                Vec forward = new Vec(0, 0, 1).rotateY(bearing);
+                if (tick > 0) rider = rider.add(forward.scale(35.0 / 20));
+                rig.course(bearing);
+                assertTrue(rig.follow(rider, now, false, false));
+                if (session.showing() && rig.needsReframe(Scene.Kind.FLIGHT)) session.handoffSoon(now);
+                Pose local = session.frame(now);
+                rig.style(session.type());
+                Pose view = rig.apply(local, session.focus(), session.take(), false);
+                rig.worldLens(fov);
+                assertNotNull(view);
+                if (tick == 19) {
+                    take = session.take();
+                    assertTrue(take > 1, "The prepared successor never took over");
+                }
+                if (tick >= 20) assertEquals(take, session.take());
+                assertTrue(rig.projection().fits(view, rider, .6, 1, 1), "Body cropped at tick " + tick);
+                var lens = Projection.perspective(fov, .5, true);
+                Vec half = forward.scale(.9);
+                assertTrue(lens.fits(view, rider.add(half), 0, 0, 1), "Head cropped at tick " + tick);
+                assertTrue(lens.fits(view, rider.subtract(half), 0, 0, 1), "Feet cropped at tick " + tick);
+            }
+        }
+    }
+
     @Test void zoomDuringAHoldWaitsForReleaseAndValidatesTheWiderEye() {
         var world = new Geometry() {
             public boolean clear(Vec from, Vec to, double margin) { return to.x() < 6; }

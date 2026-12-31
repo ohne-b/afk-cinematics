@@ -129,7 +129,11 @@ public final class MovingGeometry implements Geometry {
             if (bobber != null && !world.visible(eye, worldTarget(bobber))) return null;
             return valid(eye, eye, previous.requiredAim) ? previous.pose : null;
         }
-        boolean tracking = activity.travel() && course.active() && focus != null && style != null && !style.fixedTravel();
+        boolean newTake = previous == null || take != previous.take;
+        boolean travel = activity.travel() && course.active() && focus != null && style != null;
+        boolean fixed = travel && style.fixedTravel();
+        boolean fallback = fixed && !newTake && roadsideFinished;
+        boolean tracking = travel && (!fixed || fallback);
         double reach = Math.max(3, trackingDistance());
         // A narrower lens can crop even a centered shot. In that case recover on
         // a checked cut instead of easing through a sequence of cropped frames.
@@ -137,7 +141,7 @@ public final class MovingGeometry implements Geometry {
             && !fits(Pose.lookingAt(previous.pose.position(), previous.target), previous.target, 1);
         boolean recover = zoom || held && needsCaptureCut();
         held = false;
-        boolean cut = previous == null || take != previous.take || recover;
+        boolean cut = newTake || recover;
         if (cut) {
             if (recenterOnCut || recover) {
                 motion.reset(target);
@@ -146,6 +150,8 @@ public final class MovingGeometry implements Geometry {
                 recenterOnCut = false;
             }
             resetRoute();
+            // A correction within this take must not restart an expired pan.
+            roadsideFinished = fallback;
             course.snap();
         }
         // The tracking point falls behind again after a reset. Leave twice the measured
@@ -181,13 +187,15 @@ public final class MovingGeometry implements Geometry {
             return commit(view, aim, take, cut);
         }
         TravelRoute route = route(from);
-        if (activity.travel() && style != null && style.fixedTravel() && !roadsideFinished) {
+        if (fixed && !roadsideFinished) {
             Pose planted = planted(route, point, cut);
             if (planted != null) return commit(planted, null, take, cut);
             // Once the planted view loses the rider, continuing its pan from a
             // moving camera can whip through the frame. Cut to a checked fallback
             // while keeping the prepared successor on this same take.
             roadsideFinished = true;
+            minimumArm = reach;
+            point = course.offset(pose.position(), minimumArm, true).add(origin);
             route = route(null);
         }
         return travel(route, point, aim, take, hook);
@@ -251,12 +259,22 @@ public final class MovingGeometry implements Geometry {
             focus = lead.tracking(route, point, focus);
         }
         Vec aim = target.lerp(focus, activity.travel() ? Math.min(1, reach / 3) : extension);
-        if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
+        if (activity.travel()) aim = projection.frame(point, target, aim, framingWidth(point), bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
         Pose view = Pose.lookingAt(point, aim);
         if (hook != null && (!FishingFraming.fits(view, target, hook, projection) || !world.visible(point, hook))) return null;
         // A travel lead only turns the lens. During a hold the live rider remains the subject.
         return commit(view, activity.travel() ? null : aim, take, cut);
+    }
+
+    private double framingWidth(Vec point) {
+        if (activity != Scene.Kind.FLIGHT) return bodyWidth;
+        // Match the projected width of a horizontal glider with an axis-aligned box.
+        // Using the full half-length at every angle would force the lens to pan on launch.
+        Vec arm = point.subtract(target);
+        double span = Math.abs(arm.x()) + Math.abs(arm.z());
+        double side = Math.abs(arm.rotateY(-course.bearing()).x());
+        return Math.max(bodyWidth, span == 0 ? .9 : .9 * side / span);
     }
 
     private Vec recoverBehind(TravelRoute route, Vec carried, Vec desired, Vec fallback) {
