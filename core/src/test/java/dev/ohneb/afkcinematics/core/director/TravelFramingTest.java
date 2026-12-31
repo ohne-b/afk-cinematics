@@ -43,6 +43,27 @@ class TravelFramingTest {
         assertTrue(rig.fixedWindow(position));
     }
 
+    @Test void roadsideStartsFarEnoughBackForATallMountOnANarrowScreen() {
+        var rig = new MovingGeometry(new World(), Vec.ZERO, 0);
+        rig.framing(Scene.Kind.RIDE, true);
+        rig.course(0);
+        rig.viewport(30, .5, true, .9, 2.2);
+        var search = search(Scene.Kind.RIDE, Shot.Type.PASS_BY);
+        var plan = search.next(rig);
+        assertNotNull(plan);
+        Shot shot = plan.shot();
+        rig.style(shot.type());
+        for (int tick = 0; tick <= 40; tick++) {
+            Vec rider = new Vec(0, 0, tick * .3);
+            assertTrue(rig.follow(rider, tick * 50_000_000L, false, true));
+            Pose view = rig.apply(shot.sample(0), shot.focusStart(), 1, false);
+            assertNotNull(view);
+            assertEquals(shot.start(), view.position());
+            assertTrue(rig.projection().fits(view, rider, .9, 2.2, .92));
+        }
+        assertEquals(1, rig.cuts());
+    }
+
     @Test void narrowTravelLensKeepsTheWholeRiderThroughAnOpenCorner() {
         for (var kind : Scene.Kind.values()) {
             if (!kind.travel()) continue;

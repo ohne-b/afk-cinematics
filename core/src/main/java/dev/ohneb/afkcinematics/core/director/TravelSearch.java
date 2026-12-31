@@ -68,6 +68,7 @@ final class TravelSearch {
         if (!(geometry instanceof MovingGeometry moving)) return null;
         boolean high = type == Shot.Type.OVERLOOK;
         double width = (high ? 17 : 12) * (.65 + .35 * scale);
+        if (view < 2) width = Math.max(width, moving.plantedDistance());
         Vec start = viewpoint(new Vec(width, high ? 8 : 2.5, config.frontTravel ? 5 * scale : -2), view);
         if (!moving.fixedWindow(start)) return null;
         double seconds = Math.min(8, config.pace.minimumSeconds);

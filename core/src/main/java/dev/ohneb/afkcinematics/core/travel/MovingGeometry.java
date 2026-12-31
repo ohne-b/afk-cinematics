@@ -13,6 +13,7 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 public final class MovingGeometry implements Geometry {
     private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60, 75, -75, 85, -85};
     private static final double MAX_PLANTED_SPEED = 9;
+    private static final double PLANTED_FILL = .65;
 
     private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
 
@@ -307,6 +308,12 @@ public final class MovingGeometry implements Geometry {
         return view;
     }
 
+    /** Initial lateral clearance with room for a pan. Leave some range for height and lead. */
+    public double plantedDistance() {
+        var safe = new Projection(projection.horizontal() * PLANTED_FILL, projection.vertical() * PLANTED_FILL);
+        return Math.min(22, safe.trackingDistance(bodyWidth, bodyHeight));
+    }
+
     public boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
 
     private boolean windowAt(Vec point) {
@@ -314,7 +321,7 @@ public final class MovingGeometry implements Geometry {
         for (int seconds = 0; seconds <= 2; seconds++) {
             Vec future = lead.predict(target, seconds);
             double distance = point.distance(future);
-            if (distance < 6 || distance > 26 || !fits(Pose.lookingAt(point, future), future, .65)
+            if (distance < 6 || distance > 26 || !fits(Pose.lookingAt(point, future), future, PLANTED_FILL)
                 || !world.visible(point, future, .15)) return false;
         }
         return true;
