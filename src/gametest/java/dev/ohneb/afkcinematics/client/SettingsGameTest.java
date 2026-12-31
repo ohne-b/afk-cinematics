@@ -79,8 +79,9 @@ public final class SettingsGameTest implements FabricClientGameTest {
                 context.takeScreenshot(TestScreenshotOptions.of("camera-settings").withDestinationDir(artifacts));
                 context.runOnClient(client -> music(screen));
                 context.takeScreenshot(TestScreenshotOptions.of("sound-settings").withDestinationDir(artifacts));
+                context.runOnClient(client -> narrowLayout(screen));
+                context.takeScreenshot(TestScreenshotOptions.of("shot-settings-narrow").withDestinationDir(artifacts));
                 context.runOnClient(client -> {
-                    narrowLayout(screen);
                     install(fixture, "Test Camera");
                     click(screen, button(screen, "Done"));
                     screen.tick();
@@ -165,7 +166,14 @@ public final class SettingsGameTest implements FabricClientGameTest {
         fps.insertText("1440");
         require(fps.getValue().equals("1440"), "A paste became a valid FPS prefix");
         int width = screen.width, height = screen.height;
+        screen.setFocused(fps);
+        fps.setFocused(true);
         screen.resize(220, 140);
+        require(screen.getFocused() == fps && screen.children().contains(fps),
+            "Shrinking settings lost the active numeric editor");
+        screen.mouseScrolled(0, 0, 0, -1);
+        require(screen.getFocused() == fps && screen.children().contains(fps),
+            "Scrolling a visible editor discarded focus");
         go(screen, "General");
         bindings(screen);
         screen.resize(220, 140);
@@ -294,8 +302,14 @@ public final class SettingsGameTest implements FabricClientGameTest {
     }
 
     private static void narrowLayout(SettingsScreen screen) {
-        screen.resize(220, 140);
+        screen.resize(320, 240);
         go(screen, "General");
+        require(screen.children().stream().noneMatch(widget -> widget instanceof Button button
+            && button.getMessage().getString().equals("↓")), "General required scrolling at the standard GUI height");
+        checkBounds(screen);
+        screen.resize(220, 106);
+        checkBounds(screen);
+        screen.resize(220, 140);
         for (int step = 0; step < 8; step++) screen.mouseScrolled(0, 0, 0, 1);
         click(screen, button(screen, "↓"));
         screen.tick();

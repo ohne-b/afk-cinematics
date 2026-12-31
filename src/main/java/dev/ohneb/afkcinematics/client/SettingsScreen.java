@@ -25,6 +25,7 @@ public final class SettingsScreen extends Screen {
     private enum Page { GENERAL, AFK, CAMERA, SHOTS, MUSIC }
 
     private static final int ROW = 22;
+    private static final int FOOTER = 46; // Two lines of feedback plus Cancel and Done
     private final Screen parent;
     private final ConfigStore store = AfkCinematics.store();
     private final CinematicConfig draft = store.config().copy();
@@ -36,8 +37,8 @@ public final class SettingsScreen extends Screen {
     private NumberField delay, fps;
     private EditBox sound;
     private boolean saveFailed, missingSound;
-    private AbstractWidget firstVisible, pendingFocus;
-    private int left, top, panelWidth, contentLeft, contentWidth;
+    private AbstractWidget firstVisible, pendingFocus, resizeFocus;
+    private int left, top, panelWidth, contentLeft;
     private int offset, visibleRows, pageSize, maxOffset;
 
     public SettingsScreen(Screen parent) {
@@ -145,6 +146,14 @@ public final class SettingsScreen extends Screen {
         sound.setTextColor(missingSound ? 0xFFFF7777 : 0xFFFFFFFF);
     }
 
+    @Override protected void repositionElements() {
+        // Vanilla rebuilds the widget list on resize. Keep the active editor or toggle on screen.
+        if (getFocused() instanceof AbstractWidget current && current.active) resizeFocus = current;
+        super.repositionElements();
+        if (resizeFocus != null && children().contains(resizeFocus)) focus(resizeFocus);
+        resizeFocus = null;
+    }
+
     @Override protected void init() {
         if (pages.isEmpty()) createControls();
         binding.setMessage(text("toggle.binding", AfkCinematics.TOGGLE.getTranslatedKeyMessage()));
@@ -153,9 +162,10 @@ public final class SettingsScreen extends Screen {
 
         panelWidth = Math.min(440, width - 16);
         left = (width - panelWidth) / 2;
-        top = height < 180 ? 20 : 32;
-        int available = height - 46 - top;
-        int sidebar = width < 320 ? 50 : 72;
+        // Fit all General controls at Minecraft's 240-pixel GUI height.
+        top = Math.clamp(height - FOOTER - ROW * pages.get(Page.GENERAL).size() + 2, 20, 32);
+        int available = height - FOOTER - top;
+        int sidebar = Math.clamp(width / 6, 50, 72);
         int gap = height < 180 ? 1 : 2;
         int tabHeight = Math.min(20, (available - (Page.values().length - 1) * gap) / Page.values().length);
         for (Page destination : Page.values()) {
@@ -164,12 +174,13 @@ public final class SettingsScreen extends Screen {
             place(tab, left, top + destination.ordinal() * (tabHeight + gap), sidebar, tabHeight);
         }
 
-        contentLeft = left + sidebar + (width < 320 ? 6 : 12);
-        contentWidth = left + panelWidth - contentLeft - 16;
-        visibleRows = Math.max(1, available / ROW);
-        placeRows(page == Page.SHOTS ? shots.rows(font, contentWidth)
-            : pages.get(page).stream().map(List::of).toList());
         int right = left + panelWidth;
+        contentLeft = left + sidebar + (width < 360 ? 6 : 12);
+        visibleRows = Math.max(1, (available + 2) / ROW);
+        int contentWidth = right - contentLeft;
+        var rows = page == Page.SHOTS ? shots.rows(font, contentWidth - 16)
+            : pages.get(page).stream().map(List::of).toList();
+        placeRows(rows, contentWidth);
         if (store.readable()) {
             var cancel = Button.builder(CommonComponents.GUI_CANCEL, button -> AfkCinematics.showScreen(parent)).build();
             place(cancel, right - 148, height - 24, 72, 20);
@@ -177,36 +188,49 @@ public final class SettingsScreen extends Screen {
         place(done, right - 72, height - 24, 72, 20);
     }
 
-    private void placeRows(List<List<AbstractWidget>> rows) {
+    private void placeRows(List<List<AbstractWidget>> rows, int contentWidth) {
         maxOffset = Math.max(0, rows.size() - visibleRows);
+        if (maxOffset > 0) contentWidth -= 16;
+        // Keep the group selector reachable even at the end of a long list.
+        int pinned = page == Page.SHOTS && visibleRows > 1 ? 1 : 0;
+        pageSize = visibleRows - pinned;
+        if (resizeFocus != null) {
+            for (int i = pinned; i < rows.size(); i++) {
+                if (rows.get(i).contains(resizeFocus)) {
+                    offset = Math.clamp(offset, i + 1 - visibleRows, i - pinned);
+                    break;
+                }
+            }
+        }
         offset = Math.clamp(offset, 0, maxOffset);
         firstVisible = done;
-        // Keep the group selector reachable even at the end of a long list.
-        boolean pinGroup = page == Page.SHOTS && visibleRows > 1;
-        pageSize = pinGroup ? visibleRows - 1 : visibleRows;
-        for (int rowIndex = 0; rowIndex < visibleRows && offset + rowIndex < rows.size(); rowIndex++) {
-            boolean pinned = pinGroup && rowIndex == 0;
-            var row = rows.get(pinned ? 0 : offset + rowIndex);
-            int columnWidth = (contentWidth - (row.size() - 1) * 4) / row.size();
-            int x = contentLeft;
-            for (var widget : row) {
-                int w = columnWidth;
-                if (widget instanceof EditBox input) {
-                    w = input == sound ? Math.max(50, w - font.width(input.getMessage()) - 8) : 52;
-                    input.setEditable(store.readable() && input.active);
-                }
-                widget.active &= store.readable();
-                if (!pinned && firstVisible == done && widget.active) firstVisible = widget;
-                place(widget, x + columnWidth - w, top + rowIndex * ROW, w, 20);
-                x += columnWidth + 4;
-            }
+        for (int i = 0; i < visibleRows && offset + i < rows.size(); i++) {
+            var row = rows.get(i < pinned ? i : offset + i);
+            placeRow(row, top + i * ROW, contentWidth, i >= pinned);
         }
         if (maxOffset > 0) {
             int x = left + panelWidth - 14;
             up.active = offset > 0;
             down.active = offset < maxOffset;
-            place(up, x, top, 14, 14);
-            place(down, x, top + visibleRows * ROW - 16, 14, 14);
+            int arrowHeight = visibleRows == 1 ? 10 : 14;
+            place(up, x, top, 14, arrowHeight);
+            place(down, x, top + visibleRows * ROW - 2 - arrowHeight, 14, arrowHeight);
+        }
+    }
+
+    private void placeRow(List<AbstractWidget> row, int y, int contentWidth, boolean scrollable) {
+        int columnWidth = (contentWidth - (row.size() - 1) * 4) / row.size();
+        int x = contentLeft;
+        for (var widget : row) {
+            int w = columnWidth;
+            if (widget instanceof EditBox input) {
+                w = input == sound ? Math.max(50, w - font.width(input.getMessage()) - 8) : 52;
+                input.setEditable(store.readable() && input.active);
+            }
+            widget.active &= store.readable();
+            if (scrollable && firstVisible == done && widget.active) firstVisible = widget;
+            place(widget, x + columnWidth - w, y, w, 20);
+            x += columnWidth + 4;
         }
     }
 
@@ -238,7 +262,8 @@ public final class SettingsScreen extends Screen {
         page = destination;
         offset = offsets.getOrDefault(page, 0);
         rebuildWidgets();
-        pendingFocus = page == Page.SHOTS && shots.selector().active ? shots.selector() : firstVisible;
+        pendingFocus = page == Page.SHOTS && shots.selector().active && children().contains(shots.selector())
+            ? shots.selector() : firstVisible;
     }
 
     // Minecraft assigns mouse focus after the pressed button's callback.
@@ -292,7 +317,9 @@ public final class SettingsScreen extends Screen {
         int next = Math.clamp(offset + amount, 0, maxOffset);
         if (next == offset) return;
         offset = next;
+        var current = getFocused();
         rebuildWidgets();
+        if (current instanceof AbstractWidget widget && widget.active && children().contains(widget)) focus(widget);
     }
 
     //? if >=1.21.9 {
@@ -351,10 +378,10 @@ public final class SettingsScreen extends Screen {
         }
         var lines = font.split(message, panelWidth);
         for (int i = 0; i < Math.min(2, lines.size()); i++)
-            graphics.drawString(font, lines.get(i), left, height - 45 + i * 10, color);
-        if (maxOffset > 0) {
+            graphics.drawString(font, lines.get(i), left, height - FOOTER + 1 + i * 10, color);
+        if (maxOffset > 0 && visibleRows > 1) {
             int y = top + 16, space = visibleRows * ROW - 34;
-            int thumb = Math.max(4, space * visibleRows / (maxOffset + visibleRows));
+            int thumb = Math.max(4, space * pageSize / (maxOffset + pageSize));
             int start = y + (space - thumb) * offset / maxOffset;
             int x = left + panelWidth - 8;
             graphics.fill(x, y, x + 2, y + space, 0xFF404040);
