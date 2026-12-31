@@ -69,7 +69,7 @@ final class ScenerySearch {
             attempts = clear = 0;
         }
         Geometry environment = geometry.forScene(scene);
-        Shot shot = moves.next(environment);
+        Shot shot = moves.nextScenery(environment, ATTEMPTS - attempts);
         attempts++;
         if (shot != null && shot.inRange(anchor)) {
             clear++;
@@ -91,13 +91,13 @@ final class ScenerySearch {
             earlyAttempts = EARLY_ATTEMPTS;
             return null;
         }
-        if (earlyAttempts++ == 0) {
+        if (earlyAttempts == 0) {
             moves = new ShotSearch(scene, bearing, config, history.lastType(), random);
             moves.prioritize(history);
-            moves.reserveStraightMove();
         }
         Geometry environment = geometry.forScene(scene);
-        Shot shot = moves.next(environment);
+        Shot shot = moves.nextScenery(environment, EARLY_ATTEMPTS - earlyAttempts);
+        earlyAttempts++;
         boolean strong = shot != null && shot.inRange(anchor) && rank(shot, scene, environment);
         if (best != null || moves.exhausted() || earlyAttempts == EARLY_ATTEMPTS) moves = null;
         return strong ? best : null;

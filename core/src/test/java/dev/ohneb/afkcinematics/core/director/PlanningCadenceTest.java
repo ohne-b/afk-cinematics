@@ -65,17 +65,21 @@ class PlanningCadenceTest {
 
     @Test void mixedSearchMakesTimeForAClearLandscapeWhenEveryPlayerAngleIsBlocked() {
         for (long step : new long[]{900_000_000L, 500_000_000L, 250_000_000L, 100_000_000L, 50_000_000L}) {
-            verifyMixedFallback(step, 32);
-            verifyMixedFallback(step, 6);
-            verifyMixedFallback(step, 1);
+            verifyMixedFallback(step, 32, 32, false);
+            verifyMixedFallback(step, 6, 32, false);
+            verifyMixedFallback(step, 1, 32, false);
+            // The camera fits at the surveyed opening, but cannot push forward.
+            verifyMixedFallback(step, 1, -3, false);
+            verifyMixedFallback(step, 1, -3, true);
         }
     }
 
-    private static void verifyMixedFallback(long step, double halfWidth) {
+    private static void verifyMixedFallback(long step, double halfWidth, double front, boolean movingOnly) {
         var world = new Landscape() {
             int attempts;
             @Override public boolean clear(Vec from, Vec to, double margin) {
-                return Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < halfWidth;
+                return Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < halfWidth
+                    && Math.max(from.z(), to.z()) + margin < front;
             }
             @Override public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
                 probes++;
@@ -88,6 +92,7 @@ class PlanningCadenceTest {
         };
         var config = new CinematicConfig();
         config.pace = CinematicConfig.Pace.QUICK;
+        if (movingOnly) config.shots.removeAll(EnumSet.of(Shot.Type.PAN, Shot.Type.STILL));
         var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
         Pose last = null;
         int take = 0;
@@ -97,6 +102,7 @@ class PlanningCadenceTest {
             assertTrue(world.attempts + world.probes - before <= 8);
             Pose pose = session.frame(now);
             assertFalse(session.ended());
+            if (pose != null) assertTrue(config.shots.contains(session.type()));
             if (pose != null && session.take() == take && session.type() != Shot.Type.STILL)
                 assertNotEquals(last, pose, "Frozen " + session.type() + " at " + now + " with tick " + step);
             last = pose;
@@ -104,6 +110,24 @@ class PlanningCadenceTest {
         }
         assertTrue(take >= 10, "Too few Quick takes with tick " + step);
         assertTrue(world.attempts > take * 3, "Never tried the obstructed player");
+    }
+
+    @Test void reusingAMoveAtTheSameLandmarkRechecksTheEntirePath() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.DOLLY, Shot.Type.ARC);
+        var history = new ShotHistory();
+        Vec eye = RIDGE.vantage();
+        var previous = new Shot(Shot.Type.ARC, eye, eye.add(new Vec(3, 0, 0)), eye,
+            RIDGE.focus(), RIDGE.focus(), 6);
+        history.add(RIDGE, previous);
+        var moves = new ShotSearch(RIDGE, 0, config, history.lastType(), new Random(2));
+        moves.prioritize(history);
+        assertSame(previous, moves.nextScenery(new Landscape(), 1));
+        assertNull(moves.nextScenery(new Landscape() {
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return Math.max(from.x(), to.x()) + margin < 1;
+            }
+        }, 1));
     }
 
     @Test void anOrdinaryClearViewIsKeptInReserveUntilTheDeadline() {

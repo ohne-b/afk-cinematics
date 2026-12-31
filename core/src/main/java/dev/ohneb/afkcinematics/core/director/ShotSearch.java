@@ -31,6 +31,7 @@ final class ShotSearch {
     private final double distanceScale, minimumDistance;
     private int attempt;
     private boolean alternateOpening;
+    private Shot previousMove;
 
     ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
         this(scene, bearing, config, last, random, 70);
@@ -91,6 +92,7 @@ final class ShotSearch {
     void prioritize(ShotHistory history) {
         history.prioritize(types);
         if (scene.scenery()) {
+            previousMove = history.lastMoveAt(scene);
             // In a narrow valley the terrain-selected angle may be the only clear
             // one. Pair it with a fresh angle instead of ranking it out of reach.
             Vec terrain = offsets.getFirst();
@@ -121,20 +123,6 @@ final class ShotSearch {
         }
     }
 
-    /** After the preferred move, reserve one that needs no sideways room.
-     * Keep history order within that group, including the selected pace and styles. */
-    void reserveStraightMove() {
-        for (int i = 1; i < types.size(); i++) {
-            switch (types.get(i)) {
-                case DOLLY, FLYOVER, FLY_THROUGH, PULL_AWAY, RISING_PASS, DESCENDING_PASS, PAN, STILL -> {
-                    if (i > 1) types.add(1, types.remove(i));
-                    return;
-                }
-                default -> { }
-            }
-        }
-    }
-
     private void varyAngles(List<Vec> views, ShotHistory history) {
         // Group the 0–10 similarity penalty so equally good alternatives remain shuffled.
         views.sort(Comparator.comparingLong(offset -> Math.round(penalty(offset, history) / 2.5)));
@@ -149,6 +137,19 @@ final class ShotSearch {
         return PLAYER_ANGLES.size() * (PLAYER_DISTANCES.size() + 1) * config.afkShots(false).size();
     }
 
+    /** A clear eye may have no room to move in any direction. Reserve a pan
+     * and fixed view there. If fixed views are disabled, the last path at
+     * this landmark must still pass the same terrain checks to be reused. */
+    Shot nextScenery(Geometry geometry, int remaining) {
+        if (remaining <= 2) {
+            Shot.Type type = remaining == 2 ? Shot.Type.PAN : Shot.Type.STILL;
+            if (types.contains(type)) return validate(geometry, type, scene.vantage().subtract(scene.focus()));
+            if (remaining == 1 && previousMove != null && types.contains(previousMove.type()))
+                return geometry.valid(previousMove, previousMove.start()) ? previousMove : null;
+        }
+        return next(geometry);
+    }
+
     /** Each call validates at most one candidate, keeping terrain work spread over client ticks. */
     Shot next(Geometry geometry) {
         if (exhausted()) return null;
@@ -157,9 +158,12 @@ final class ShotSearch {
         if (alternateOpening && index < 2 * types.size()) index = (index % 2) * types.size() + index / 2;
         Shot.Type type = types.get(index % types.size());
         int view = index / types.size();
-        boolean portrait = type == Shot.Type.PORTRAIT;
-        Vec offset = portrait ? portraits.get(view % portraits.size()) : offsets.get(view);
-        double near = portrait ? minimumDistance / distanceScale : Math.max(5.5, minimumDistance);
+        Vec offset = type == Shot.Type.PORTRAIT ? portraits.get(view % portraits.size()) : offsets.get(view);
+        return validate(geometry, type, offset);
+    }
+
+    private Shot validate(Geometry geometry, Shot.Type type, Vec offset) {
+        double near = type == Shot.Type.PORTRAIT ? minimumDistance / distanceScale : Math.max(5.5, minimumDistance);
         Shot candidate = CameraMove.compose(scene, type, offset, facing, near, config, random);
         if (candidate == null) return null;
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);

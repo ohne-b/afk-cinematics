@@ -13,7 +13,7 @@ import java.util.Random;
 /** Remembers started takes, so failed candidates never spend the sequence's variety. */
 final class ShotHistory {
     private static final int RECENT_VIEWS = 12;
-    private record Take(Scene scene, Shot.Type type, Pose opening, Pose exit) { }
+    private record Take(Scene scene, Shot shot, Pose opening, Pose exit) { }
     private enum Movement { LATERAL, DEPTH, HEIGHT, TRIPOD, OTHER }
     private final List<Take> takes = new ArrayList<>();
     private final EnumMap<Shot.Type, Integer> lastRound = new EnumMap<>(Shot.Type.class);
@@ -29,7 +29,7 @@ final class ShotHistory {
         // A repeat starts a new round. Moves skipped by terrain keep their priority.
         if (lastRound.getOrDefault(shot.type(), -1) == round) round++;
         lastRound.put(shot.type(), round);
-        takes.add(new Take(scene, shot.type(), angle(scene, shot.sample(0)), angle(scene, shot.sample(shot.duration()))));
+        takes.add(new Take(scene, shot, angle(scene, shot.sample(0)), angle(scene, shot.sample(shot.duration()))));
         if (takes.size() > RECENT_VIEWS) takes.removeFirst();
     }
 
@@ -38,7 +38,7 @@ final class ShotHistory {
     void departing(Pose pose) {
         if (empty()) return;
         Take take = takes.getLast();
-        takes.set(takes.size() - 1, new Take(take.scene(), take.type(), take.opening(), angle(take.scene(), pose)));
+        takes.set(takes.size() - 1, new Take(take.scene(), take.shot(), take.opening(), angle(take.scene(), pose)));
     }
 
     private static Pose angle(Scene scene, Pose pose) {
@@ -49,13 +49,17 @@ final class ShotHistory {
     boolean empty() { return takes.isEmpty(); }
     boolean wildlifeReady() { return total >= 3 && total - lastAnimal >= 5; }
     String lastSpecies() { return lastSpecies; }
-    Shot.Type lastType() { return empty() ? null : takes.getLast().type(); }
+    Shot.Type lastType() { return empty() ? null : takes.getLast().shot().type(); }
     Pose lastView() { return empty() ? null : takes.getLast().opening(); }
 
     Scene lastLandscape() {
         if (empty()) return null;
         Scene scene = takes.getLast().scene();
         return scene.scenery() && scene.animal() == null ? scene : null;
+    }
+
+    Shot lastMoveAt(Scene scene) {
+        return scene.equals(lastLandscape()) ? takes.getLast().shot() : null;
     }
 
     /** Preserve each move's turn. Between equally fresh choices, vary the dominant motion. */
