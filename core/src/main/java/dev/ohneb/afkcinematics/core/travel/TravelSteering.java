@@ -29,9 +29,7 @@ final class TravelSteering {
 
     Goal steer(TravelRoute route, Vec desired, Vec carried, Vec movement, double elapsed) {
         Vec origin = route.origin();
-        // Start steering a broadside view before heading lag carries it past the rider.
-        if (!course.turning() && route.inFront(desired, origin))
-            desired = origin.add(desired.subtract(origin).rotateY(course.bearing() - course.heading()));
+        desired = route.rearView(desired, course.heading());
         Vec ahead = elapsed <= 0 ? Vec.ZERO : movement.scale(.65 / elapsed);
         ahead = new Vec(ahead.x(), 0, ahead.z());
         if (ahead.length() > 4) ahead = ahead.scale(4 / ahead.length());

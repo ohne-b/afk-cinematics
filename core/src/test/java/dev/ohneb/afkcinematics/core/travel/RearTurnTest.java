@@ -35,6 +35,43 @@ class RearTurnTest {
         }
     }
 
+    @Test void aBroadsideBankDoesNotKickBackwardOnEachNewBearing() {
+        for (int fps : new int[]{10, 30, 120}) {
+            for (int side : new int[]{-1, 1}) checkBank(fps, side);
+        }
+    }
+
+    private void checkBank(int fps, int side) {
+        var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);
+        rig.framing(Scene.Kind.FLIGHT, false);
+        rig.viewport(30, .5, true, .6, 1.26);
+        rig.course(0);
+        rig.style(Shot.Type.BROADSIDE);
+        Vec focus = new Vec(0, .2, 3.5);
+        Pose local = Pose.lookingAt(new Vec(-20 * side, 2, 0), focus);
+        Pose previous = rig.apply(local, focus, 1, false);
+        assertTrue(Math.abs(previous.position().x()) > 19);
+        Vec rider = Vec.ZERO, step = Vec.ZERO;
+        // The player turns 90 degrees over two seconds. Bearings arrive at tick rate.
+        for (int frame = 1; frame <= 6 * fps; frame++) {
+            int tick = frame * 20 / fps;
+            double bearing = side * Math.clamp((tick - 40) * 2.25, 0, 90);
+            rig.course(bearing);
+            rider = rider.add(new Vec(0, 0, 32.0 / fps).rotateY(bearing));
+            assertTrue(rig.follow(rider, Math.round(frame * 1e9 / fps), false, false));
+            Pose view = rig.apply(local, focus, 1, false);
+            assertNotNull(view);
+            assertTrue(view.position().subtract(rider).rotateY(-bearing).z() <= .050001);
+            assertTrue(rig.projection().fits(view, rider, .6, 1.26, 1));
+            assertTrue(Math.abs(Math.IEEEremainder(view.yaw() - previous.yaw(), 360)) * fps < 90);
+            Vec next = view.position().subtract(previous.position());
+            assertTrue(step.dot(next) >= 0);
+            step = next;
+            previous = view;
+        }
+        assertEquals(1, rig.cuts());
+    }
+
     private void checkTurn(int fps, int fov, Shot.Type type, int angle, int ticks, int maxRecoveries) {
         String context = type + " turning " + angle + " degrees at " + fps + " FPS and " + fov + " FOV";
         var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);

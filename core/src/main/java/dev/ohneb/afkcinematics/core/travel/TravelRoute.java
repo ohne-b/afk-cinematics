@@ -17,6 +17,19 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
         return -Math.sin(radians) * offset.x() + Math.cos(radians) * offset.z() > .05;
     }
 
+    /** Keep a side view a little behind the rider. During a turn leave more room
+     * for the arm to follow before the next change of bearing reaches it. */
+    Vec rearView(Vec desired, double heading) {
+        if (frontViews) return desired;
+        double lag = Math.abs(Math.IEEEremainder(bearing - heading, 360));
+        double span = Math.max(0, 80 - .75 * lag);
+        Vec arm = desired.subtract(origin);
+        Vec local = arm.rotateY(-bearing);
+        double angle = Math.toDegrees(Math.atan2(local.x(), -local.z()));
+        if (Math.abs(angle) <= span) return desired;
+        return origin.add(arm.rotateY(Math.clamp(angle, -span, span) - angle));
+    }
+
     boolean usable(Vec point, double margin) {
         return !inFront(point, target) && Scene.inRange(point, target) && world.clear(point, point, margin)
             && world.visible(point, target, activity.walking() ? 0 : margin);
