@@ -23,12 +23,7 @@ class TravelZoomTest {
     @Test void zoomingDuringALongEscortKeepsThePlayersFeetInTheWorldLens() {
         for (double reserve : new double[]{1, .85}) {
             var rig = escort(OPEN);
-            var config = new CinematicConfig();
-            config.letterbox = true;
-            config.pace = CinematicConfig.Pace.LONG;
-            config.shots = EnumSet.of(Shot.Type.LOW_ESCORT);
-            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0,
-                config, rig, new Random(2), Scene.Kind.FOLLOW);
+            var session = longEscort(rig);
             Pose previous = null;
             for (int tick = 0; tick <= 240; tick++) {
                 long now = tick * 50_000_000L;
@@ -72,6 +67,48 @@ class TravelZoomTest {
         }
     }
 
+    @Test void aZoomInACornerFindsTheOpenSideBeforeCroppingThePlayer() {
+        var corner = new Geometry() {
+            private boolean inside(Vec p, double margin) {
+                // The left side fits the planned reach, but not the full zoom reserve.
+                return p.x() > -10 + margin && p.x() < 5 - margin
+                    && p.z() > -4 + margin && p.y() > -1.17 + margin;
+            }
+            public boolean clear(Vec from, Vec to, double margin) {
+                return inside(from, .25 + margin) && inside(to, .25 + margin);
+            }
+            public boolean visible(Vec from, Vec to, double margin) {
+                return inside(from, margin) && inside(to, margin);
+            }
+        };
+        for (boolean gradual : new boolean[]{false, true}) {
+            var rig = escort(corner);
+            var session = longEscort(rig);
+            Pose previous = null;
+            for (int tick = 0; tick < 219; tick++) {
+                long now = tick * 50_000_000L;
+                double fov = gradual ? 70 - Math.clamp(tick - 20, 0, 40) : tick < 20 ? 70 : 30;
+                session.viewport(fov * .85, ASPECT, true, .36, 1.26);
+                session.tick(now);
+                assertTrue(rig.follow(Vec.ZERO, now, false, true));
+                Pose local = session.frame(now);
+                rig.style(session.type());
+                int cuts = rig.cuts();
+                Pose view = rig.apply(local, session.focus(), session.take(), false);
+                rig.worldLens(fov);
+                assertNotNull(view);
+                Vec from = cuts == rig.cuts() ? previous.position() : view.position();
+                assertTrue(corner.clear(from, view.position()));
+                assertTrue(corner.visible(view.position(), Vec.ZERO));
+                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1));
+                assertEquals(1, session.take());
+                if (fov == 30) assertTrue(view.position().x() < 0);
+                previous = view;
+            }
+            assertEquals(2, rig.cuts());
+        }
+    }
+
     @Test void zoomDuringAHoldWaitsForReleaseAndValidatesTheWiderEye() {
         var world = new Geometry() {
             public boolean clear(Vec from, Vec to, double margin) { return to.x() < 6; }
@@ -92,6 +129,15 @@ class TravelZoomTest {
         assertTrue(world.clear(view.position(), view.position()));
         assertTrue(world.visible(view.position(), Vec.ZERO));
         assertTrue(rig.projection().fits(view, CENTER, .3, .9, 1));
+    }
+
+    private static CinematicSession longEscort(MovingGeometry rig) {
+        var config = new CinematicConfig();
+        config.letterbox = true;
+        config.pace = CinematicConfig.Pace.LONG;
+        config.shots = EnumSet.of(Shot.Type.LOW_ESCORT);
+        return new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0,
+            config, rig, new Random(2), Scene.Kind.FOLLOW);
     }
 
     private static MovingGeometry escort(Geometry world) {
