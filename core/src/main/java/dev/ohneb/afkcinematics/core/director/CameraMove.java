@@ -47,6 +47,10 @@ final class CameraMove {
 
     private Vec opening(Vec offset) {
         return switch (type) {
+            case PORTRAIT -> {
+                double scale = 1.18 * minRadius / Math.hypot(offset.x(), offset.z());
+                yield new Vec(offset.x() * scale, .26, offset.z() * scale);
+            }
             case PULL_AWAY -> new Vec(offset.x() * .52, offset.y(), offset.z() * .52);
             case LOW_PASS -> new Vec(offset.x(), scenery ? .25 : -.6, offset.z());
             case DESCENDING_PASS, FLYOVER -> water ? offset
@@ -65,6 +69,7 @@ final class CameraMove {
             case DOLLY -> dolly().cutAfter(duration);
             case CRANE -> crane().cutAfter(duration);
             case PAN -> pan(duration);
+            case PORTRAIT -> portrait(duration);
             case STILL -> fixedFocus(start, start, start, start).cutAfter(duration);
             case LOW_PASS, DRIFT -> trackingPass(duration);
             case REVEAL -> reveal(duration);
@@ -85,6 +90,16 @@ final class CameraMove {
         Vec second = across.scale(.66).add(push);
         Vec end = low ? across.add(push) : across;
         return curve(first, second, end, scenery ? (low ? .6 : .35) : 0, duration);
+    }
+
+    private Shot portrait(double duration) {
+        // Push toward the face and gently wrap to one side as the push settles.
+        Vec push = forward.scale(minRadius);
+        Vec slide = lateral.scale(minRadius);
+        Vec first = push.scale(.1).add(slide.scale(.13));
+        Vec second = push.scale(.21).add(slide.scale(.36)).add(new Vec(0, -.12, 0));
+        Vec end = push.scale(.32).add(slide.scale(.54)).add(new Vec(0, -.2, 0));
+        return curve(first, second, end, 0, duration);
     }
 
     private Shot reveal(double duration) {

@@ -12,10 +12,10 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
 
     /** A zoomed-in lens needs extra working distance, including the near corner of the body.
      * Live lens modifiers may narrow the game FOV further when the camera enters water. */
-    static double closeDistance(CinematicConfig config, double normalFov) {
+    static double minimumDistance(CinematicConfig config, double normalFov) {
         double fov = config.fieldOfView(normalFov * .85);
-        var lens = Projection.perspective(fov, 16.0 / 9, config.letterbox);
-        return Math.max(5.5, lens.trackingDistance(.36, 1.26) + .5);
+        var lens = Projection.perspective(fov, .5, config.letterbox);
+        return lens.trackingDistance(.36, 1.26) + .5;
     }
 
     Shot compose(Shot shot, Vec subject, double bearing) {
@@ -27,8 +27,10 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         Pose middle = shot.sample(shot.duration() * .5);
         double profile = Projection.Axes.of(middle).right().dot(facing);
         double room = Math.clamp(profile * 1.6, -1, 1) * Math.min(.32, lens.horizontal() * .28);
-        Vec first = aim(shot.start(), subject, room);
-        Vec last = aim(shot.end(), subject, room);
+        // In the closer portrait frame, keep the eyes above the horizontal center.
+        double lift = shot.type() == Shot.Type.PORTRAIT ? -.035 : Math.min(.055, lens.vertical() * .09);
+        Vec first = aim(shot.start(), subject, room, lift);
+        Vec last = aim(shot.end(), subject, room, lift);
         Shot composed = new Shot(shot.type(), shot.path(), first, last, shot.duration());
         if (fits(composed, subject)) return composed;
 
@@ -48,10 +50,9 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         return best;
     }
 
-    private Vec aim(Vec eye, Vec subject, double room) {
+    private static Vec aim(Vec eye, Vec subject, double room, double lift) {
         var axes = Projection.Axes.of(Pose.lookingAt(eye, subject));
         double depth = eye.distance(subject);
-        double lift = Math.min(.055, lens.vertical() * .09);
         return subject.add(axes.right().scale(room * depth)).add(axes.up().scale(lift * depth));
     }
 

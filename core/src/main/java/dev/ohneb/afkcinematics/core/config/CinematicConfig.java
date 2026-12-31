@@ -102,7 +102,8 @@ public final class CinematicConfig {
 
     /** Terrain can still reject a move. Mixed sessions may fall back to either subject. */
     public boolean hasAfkShots() {
-        return !afkShots(subject != Subject.PLAYER).isEmpty();
+        return subject != Subject.SCENERY && !afkShots(false).isEmpty()
+            || subject != Subject.PLAYER && !afkShots(true).isEmpty();
     }
 
     public EnumSet<Shot.Type> afkShots(boolean scenery) {

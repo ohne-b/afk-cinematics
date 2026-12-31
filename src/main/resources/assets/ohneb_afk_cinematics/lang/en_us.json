@@ -50,6 +50,8 @@
   "ohneb_afk_cinematics.transition.fade": "Fade",
   "ohneb_afk_cinematics.transition.help": "Cut switches shots instantly. Fade briefly passes through black. Neither changes camera speed or black-bar animation.",
   "ohneb_afk_cinematics.pace.help": "%s to %s seconds before the next cut. Shorter shots keep the same calm camera speed.",
+  "ohneb_afk_cinematics.shot.portrait": "Portrait",
+  "ohneb_afk_cinematics.shot.portrait.help": "Ease closer and around the player while keeping their whole body in view.",
   "ohneb_afk_cinematics.shot.arc": "Orbit",
   "ohneb_afk_cinematics.shot.arc.help": "A slow arc around the subject.",
   "ohneb_afk_cinematics.shot.diagonal_glide": "Diagonal glide",

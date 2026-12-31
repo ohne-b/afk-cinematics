@@ -51,7 +51,7 @@ final class ShotHistory {
 
     private static Movement movement(Shot.Type type) {
         return switch (type) {
-            case ARC, DRIFT, LOW_PASS, TRAVERSE -> Movement.LATERAL;
+            case ARC, DRIFT, LOW_PASS, TRAVERSE, PORTRAIT -> Movement.LATERAL;
             case DOLLY, FLYOVER, FLY_THROUGH, DIAGONAL_GLIDE, PULL_AWAY -> Movement.DEPTH;
             case CRANE, OVERHEAD, REVEAL, RISING_PASS, DESCENDING_PASS -> Movement.HEIGHT;
             case PAN, STILL -> Movement.TRIPOD;

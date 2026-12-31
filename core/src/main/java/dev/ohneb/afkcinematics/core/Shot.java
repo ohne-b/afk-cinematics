@@ -7,9 +7,10 @@ public record Shot(Type type, CameraPath path, Vec focusStart, Vec focusEnd, dou
         DIAGONAL_GLIDE(Use.SCENERY), RISING_PASS(Use.SCENERY), DESCENDING_PASS(Use.SCENERY), PULL_AWAY(Use.SCENERY),
         TRAIL(Use.TRAVEL), ESCORT(Use.TRAVEL), LEAD(Use.TRAVEL), WIDE_TRACK(Use.TRAVEL),
         ANGLER(Use.FISHING), CAST_LINE(Use.FISHING), FLOAT(Use.FISHING),
-        LOW_ESCORT(Use.TRAVEL), HIGH_TRAIL(Use.TRAVEL), BROADSIDE(Use.TRAVEL), PASS_BY(Use.TRAVEL), OVERLOOK(Use.TRAVEL);
+        LOW_ESCORT(Use.TRAVEL), HIGH_TRAIL(Use.TRAVEL), BROADSIDE(Use.TRAVEL), PASS_BY(Use.TRAVEL), OVERLOOK(Use.TRAVEL),
+        PORTRAIT(Use.PLAYER);
 
-        private enum Use { SHARED, SCENERY, TRAVEL, FISHING }
+        private enum Use { SHARED, PLAYER, SCENERY, TRAVEL, FISHING }
         private final Use use;
 
         Type() { this(Use.SHARED); }
@@ -19,7 +20,7 @@ public record Shot(Type type, CameraPath path, Vec focusStart, Vec focusEnd, dou
         public boolean fishingOnly() { return use == Use.FISHING; }
         public boolean travelOnly() { return use == Use.TRAVEL; }
         public boolean sceneryOnly() { return use == Use.SCENERY; }
-        public boolean supportsAfk(boolean scenery) { return use == Use.SHARED || scenery && sceneryOnly(); }
+        public boolean supportsAfk(boolean scenery) { return use == Use.SHARED || use == (scenery ? Use.SCENERY : Use.PLAYER); }
     }
 
     public Shot {

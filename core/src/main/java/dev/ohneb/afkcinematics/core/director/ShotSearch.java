@@ -26,7 +26,7 @@ public final class ShotSearch {
     private final List<Shot.Type> types;
     private final List<Vec> offsets = new ArrayList<>();
     private final Random random;
-    private final double distanceScale, closeDistance;
+    private final double distanceScale, minimumDistance;
     private int attempt;
 
     public ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
@@ -38,7 +38,7 @@ public final class ShotSearch {
         facing = new Vec(0, 0, 1).rotateY(bearing);
         distanceScale = scene.scenery() ? 1 : Projection.distanceScale(config.fieldOfView(baseFov));
         this.config = config;
-        closeDistance = scene.scenery() ? 0 : PlayerFraming.closeDistance(config, baseFov);
+        minimumDistance = scene.scenery() ? 0 : PlayerFraming.minimumDistance(config, baseFov);
         this.random = random;
         if (scene.scenery()) {
             Vec offset = scene.vantage().subtract(scene.focus());
@@ -48,6 +48,7 @@ public final class ShotSearch {
             var distances = new ArrayList<>(PLAYER_DISTANCES);
             Collections.shuffle(angles, random);
             Collections.shuffle(distances, random);
+            double closeDistance = Math.max(5.5, minimumDistance);
             distances.add(closeDistance);
             for (double radius : distances) {
                 for (double angle : angles) offsets.add(new Vec(0, .55, -Math.max(closeDistance, radius)).rotateY(bearing + angle));
@@ -108,7 +109,15 @@ public final class ShotSearch {
         int index = attempt++;
         Shot.Type type = types.get(index % types.size());
         Vec offset = offsets.get(index / types.size());
-        Shot candidate = CameraMove.compose(scene, type, offset, closeDistance, config, random);
+        double near = Math.max(5.5, minimumDistance);
+        if (type == Shot.Type.PORTRAIT) {
+            // Try the face first, while keeping rear angles available in tight spaces.
+            double behind = offset.dot(facing);
+            if (index / types.size() < PLAYER_ANGLES.size() && behind < 0)
+                offset = offset.subtract(facing.scale(2 * behind));
+            near = minimumDistance / distanceScale;
+        }
+        Shot candidate = CameraMove.compose(scene, type, offset, near, config, random);
         if (candidate == null) return null;
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);
         boolean clear = scene.scenery()
