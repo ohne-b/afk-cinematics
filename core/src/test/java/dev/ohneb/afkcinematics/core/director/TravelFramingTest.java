@@ -64,6 +64,29 @@ class TravelFramingTest {
         assertEquals(1, rig.cuts());
     }
 
+    @Test void repeatedHopsStayInsideANarrowRoadsidePanWithoutBobbingTheLens() {
+        var rig = new MovingGeometry(new World(), Vec.ZERO, 0);
+        rig.framing(Scene.Kind.FOLLOW, true);
+        rig.course(0);
+        rig.viewport(30, .5, true, .6, 1.26);
+        Shot shot = search(Scene.Kind.FOLLOW, Shot.Type.PASS_BY).next(rig).shot();
+        rig.style(shot.type());
+        Pose previous = null;
+        for (int tick = 0; tick <= 60; tick++) {
+            double hop = Math.clamp((tick - 20) % 17 / 12.0, 0, 1);
+            Vec walker = new Vec(0, 5 * hop * (1 - hop), tick * .25);
+            if (walker.y() == 0) rig.groundedAt(0);
+            assertTrue(rig.follow(walker, tick * 50_000_000L, false, walker.y() == 0));
+            Pose view = rig.apply(shot.sample(0), shot.focusStart(), 1, false);
+            assertNotNull(view);
+            assertEquals(shot.start(), view.position());
+            assertTrue(rig.projection().fits(view, walker, .6, 1.26, .92));
+            if (previous != null) assertTrue(Math.abs(view.pitch() - previous.pitch()) < .1);
+            previous = view;
+        }
+        assertEquals(1, rig.cuts());
+    }
+
     @Test void narrowTravelLensKeepsTheWholeRiderThroughAnOpenCorner() {
         for (var kind : Scene.Kind.values()) {
             if (!kind.travel()) continue;

@@ -318,7 +318,9 @@ public final class MovingGeometry implements Geometry {
     /** Initial lateral clearance with room for a pan. Leave some range for height and lead. */
     public double plantedDistance() {
         var safe = new Projection(projection.horizontal() * PLANTED_FILL, projection.vertical() * PLANTED_FILL);
-        return Math.min(22, safe.trackingDistance(bodyWidth, bodyHeight));
+        // A little more headroom lets a short jump pass through a level pan.
+        double height = activity == Scene.Kind.FOLLOW ? bodyHeight + .5 : bodyHeight;
+        return Math.min(22, safe.trackingDistance(bodyWidth, height));
     }
 
     public boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
