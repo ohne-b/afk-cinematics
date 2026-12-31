@@ -17,6 +17,7 @@ final class InputOwnershipChecks {
         preexistingMovement(context);
         restoredMovement(context, false);
         restoredMovement(context, true);
+        regainedFocus(context);
         sharedBindings(context);
         overlappingMouse(context, false);
         overlappingMouse(context, true);
@@ -75,6 +76,46 @@ final class InputOwnershipChecks {
                 "A physical release did not clear the restored key's hold"));
         } finally {
             context.runOnClient(client -> heldKey = -1);
+            key(context, forward, InputConstants.RELEASE);
+        }
+    }
+
+    private static void regainedFocus(ClientGameTestContext context) {
+        int forward = InputConstants.KEY_W;
+        var back = keyboardKey(InputConstants.KEY_S);
+        try {
+            context.runOnClient(client -> {
+                AfkCinematics.stop();
+                focused = false;
+            });
+            context.waitTicks(2);
+            context.runOnClient(client -> {
+                focused = true;
+                heldKey = forward;
+                KeyMapping.setAll();
+                KeyMapping.set(back, true);
+                require(client.options.keyUp.isDown() && client.options.keyDown.isDown(),
+                    "Focus restoration did not apply both input sources");
+            });
+            context.waitTicks(2);
+            context.runOnClient(client -> client.options.keyUp.setDown(true));
+            manual(context);
+            openChat(context);
+            context.runOnClient(client -> client.options.keyUp.setDown(false));
+            closeChat(context);
+            context.runOnClient(client -> {
+                KeyMapping.setAll();
+                require(!client.options.keyUp.isDown(), "Refocus forgot the physical hold behind controller Forward");
+                KeyMapping.set(back, false);
+                KeyMapping.set(back, true);
+                require(client.options.keyDown.isDown(), "Refocus treated controller Back as a physical hold");
+            });
+        } finally {
+            context.runOnClient(client -> {
+                focused = true;
+                heldKey = -1;
+                KeyMapping.set(back, false);
+            });
             key(context, forward, InputConstants.RELEASE);
         }
     }

@@ -51,11 +51,15 @@ public final class SleepGameTest implements FabricClientGameTest {
                 AfkCinematics.screen().onClose();
             });
             context.waitFor(client -> !client.player.isSleeping() && AfkCinematics.screen() == null);
+            context.runOnClient(client -> focused = false);
+            context.waitTicks(2);
             context.runOnClient(client -> {
+                focused = true;
                 AfkCinematics.config().autoSleep = true;
                 AfkCinematics.config().keepChat = false;
                 client.options.keyUse.setDown(true);
             });
+            context.waitTicks(1);
             world.getServer().runOnServer(server -> sleep(server.getPlayerList().getPlayers().getFirst(), bed.get()));
             context.waitFor(client -> AfkCinematics.sleeping() && AfkCinematics.hideSleepOverlay(), 40);
             context.waitTicks(10);
@@ -119,6 +123,7 @@ public final class SleepGameTest implements FabricClientGameTest {
         } finally {
             context.runOnClient(client -> {
                 heldKey = -1;
+                focused = true;
                 AfkCinematics.config().keepChat = keepChat;
                 AfkCinematics.config().autoSleep = false;
                 AfkCinematics.stop();

@@ -132,7 +132,8 @@ public final class AfkCinematics {
 
     private static void updateFocus(boolean focus) {
         if (focus == focused) return;
-        CinematicInput.resetHeld();
+        // On regain, keyboard restoration and controller presses can precede this end-of-tick check.
+        if (!focus) CinematicInput.resetHeld();
         if (focus || !config().unfocused) stop();
         focused = focus;
     }
