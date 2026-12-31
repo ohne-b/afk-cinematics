@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 import java.util.Random;
 
 /** Ticks prepare the next take. Only a rendered frame can commit it. */

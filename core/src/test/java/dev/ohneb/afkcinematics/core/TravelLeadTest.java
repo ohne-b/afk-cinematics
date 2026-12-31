@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig.Motion;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig.Motion;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;

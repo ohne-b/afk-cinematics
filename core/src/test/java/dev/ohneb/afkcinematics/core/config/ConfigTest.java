@@ -1,6 +1,7 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.config;
 
 import com.google.gson.JsonParser;
+import dev.ohneb.afkcinematics.core.Shot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

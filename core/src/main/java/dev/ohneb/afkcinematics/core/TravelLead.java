@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 /** Smooth travel velocity for framing and short predictions, independent of the player's look. */
 final class TravelLead {
     private final double strength;

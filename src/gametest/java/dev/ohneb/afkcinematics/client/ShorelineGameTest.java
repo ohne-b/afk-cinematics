@@ -1,12 +1,12 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;

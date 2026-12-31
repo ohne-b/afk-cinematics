@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

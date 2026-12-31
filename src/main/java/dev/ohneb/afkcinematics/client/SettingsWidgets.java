@@ -1,7 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.CinematicConfig.Range;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig.Range;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;

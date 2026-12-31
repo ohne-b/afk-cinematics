@@ -1,12 +1,12 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Letterbox;
 import dev.ohneb.afkcinematics.core.MovingGeometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;

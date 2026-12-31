@@ -1,4 +1,6 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.config;
+
+import dev.ohneb.afkcinematics.core.Shot;
 
 import java.util.EnumSet;
 
@@ -103,7 +105,7 @@ public final class CinematicConfig {
         return !afkShots(subject != Subject.PLAYER).isEmpty();
     }
 
-    EnumSet<Shot.Type> afkShots(boolean scenery) {
+    public EnumSet<Shot.Type> afkShots(boolean scenery) {
         if (motion == Motion.STILL || shots.isEmpty()) return EnumSet.of(Shot.Type.STILL);
         var eligible = shots.clone();
         eligible.removeIf(type -> type.travelOnly() || type.fishingOnly() || !scenery && type.sceneryOnly());

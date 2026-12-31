@@ -1,6 +1,8 @@
 package dev.ohneb.afkcinematics.core;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig.Subject;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig.Subject;
+
 import java.util.ArrayDeque;
 import java.util.Random;
 

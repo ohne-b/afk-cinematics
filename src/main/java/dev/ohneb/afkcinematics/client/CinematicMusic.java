@@ -1,7 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import dev.ohneb.afkcinematics.mixin.MusicManagerAccess;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.sounds.SoundEvent;

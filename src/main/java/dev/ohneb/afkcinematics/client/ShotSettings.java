@@ -1,7 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;

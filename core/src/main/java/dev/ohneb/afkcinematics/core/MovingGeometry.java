@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 /** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
     private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60, 75, -75, 85, -85};

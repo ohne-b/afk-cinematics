@@ -1,8 +1,8 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import dev.ohneb.afkcinematics.testmixin.KeyboardInvoker;
 import dev.ohneb.afkcinematics.testmixin.MouseInvoker;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;

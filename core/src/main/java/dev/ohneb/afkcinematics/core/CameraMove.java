@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 import java.util.Random;
 
 /** Build a path in coordinates relative to the subject. Only the finished shot uses world coordinates. */

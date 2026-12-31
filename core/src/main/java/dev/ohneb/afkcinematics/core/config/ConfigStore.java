@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import dev.ohneb.afkcinematics.core.Shot;
 
 import java.io.IOException;
 import java.nio.file.Path;

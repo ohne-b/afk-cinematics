@@ -1,5 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+
 /** Compose the standing player once per take or viewport change. The camera path stays intact. */
 record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
     private static final int SAMPLES = 8;

@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.config;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
