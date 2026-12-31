@@ -16,7 +16,7 @@ final class CameraMove {
         if (Math.hypot(offset.x(), offset.z()) < (scene.scenery() ? .3 : 1.25)) return null;
         double amount = motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
         var move = new CameraMove(scene, type, offset, amount, random.nextBoolean() ? 1 : -1);
-        double sweep = type == Shot.Type.ARC ? (20 + random.nextDouble() * 15) * amount : 0;
+        double sweep = type == Shot.Type.ARC ? 58 + random.nextDouble() * 18 : 0;
         double duration = pace.minimumSeconds + random.nextDouble() * (pace.maximumSeconds - pace.minimumSeconds);
         if (type == Shot.Type.PAN) return move.pan(duration);
         Shot take = move.path(sweep).cutAfter(duration);
@@ -81,48 +81,58 @@ final class CameraMove {
             }
             case PULL_AWAY -> slide(forward.scale(-driveDistance()), 1);
             case REVEAL -> slide(forward.scale(-4).add(new Vec(0, water ? 1 : scenery ? 3.5 : 2.5, 0)), 0);
-            case STILL -> fixedFocus(start, start, start);
+            case STILL -> fixedFocus(start, start, start, start);
             default -> throw new IllegalArgumentException("Unsupported camera move " + type);
         };
     }
 
     private double driveDistance() { return aerial ? 12 : water ? 5 : 8; }
 
-    /** A short pan still crosses the subject halfway through, at the same speed as a long one. */
+    /** Scale the pan to the working distance so distant panoramas still turn visibly. */
     private Shot pan(double duration) {
-        Vec offset = lateral.scale(1.2 * amount * duration / FULL_LENGTH);
+        double span = radius * (scenery ? .42 : .29);
+        Vec offset = lateral.scale(span * amount * duration / FULL_LENGTH);
         Vec camera = subject.add(start);
-        return new Shot(type, camera, camera, camera, subject.subtract(offset), subject.add(offset), duration);
+        return new Shot(type, CameraPath.line(camera, camera), subject.subtract(offset), subject.add(offset), duration);
     }
 
     private Shot arc(double sweep) {
-        // Fit the intersection of the end tangents inside the allowed radius. Clipping
-        // just the control point would pull the camera towards the subject mid-orbit.
-        double half = Math.toRadians(sweep / 2);
-        double distance = Math.min(radius, maxRadius * Math.cos(half));
+        // Match both circle tangents. Fit the entire control hull, rather than clipping
+        // individual tangents and introducing a dolly halfway around the subject.
+        double angle = Math.min(sweep, Math.toDegrees(18 / radius)) * amount;
+        double tangent = 4.0 / 3 * Math.tan(Math.toRadians(angle) / 4);
+        double distance = Math.min(radius, maxRadius / Math.hypot(1, tangent));
         Vec first = start.add(forward.scale(radius - distance));
-        Vec control = first.add(lateral.scale(distance * Math.tan(half)));
-        return fixedFocus(first, control, first.rotateY(side * sweep));
+        Vec handle = lateral.scale(tangent * distance);
+        return fixedFocus(first, first.add(handle), first.subtract(handle).rotateY(side * angle),
+            first.rotateY(side * angle));
     }
 
     private Shot dolly() {
         double minimum = scenery ? 1.5 : 5.5;
-        double travel = (scenery ? 4 : 3.5) * side;
+        double travel = (scenery ? 7 : 5.5) * side;
         if (radius + travel < minimum || radius + travel > maxRadius) travel = -travel;
         double end = Math.clamp(radius + travel, minimum, maxRadius);
-        return slide(forward.scale(radius - end), 0);
+        Vec delta = forward.scale((radius - end) * amount);
+        // Slow the dolly at the near end, where a block of movement fills more of the frame.
+        double bias = end < radius ? .08 : -.08;
+        return fixedFocus(start, start.add(delta.scale(1.0 / 3 + bias)),
+            start.add(delta.scale(2.0 / 3 + bias)), start.add(delta));
     }
 
     private Shot crane() {
-        double distance = (water ? 1.2 : scenery ? 3.5 : 2) * amount;
+        double distance = (water ? 1.2 : scenery ? 5 : 3.6) * amount;
         double lift = start.y() > distance + .5 ? -distance : distance;
-        Vec end = limit(start.add(lateral.scale(.8 * amount)).add(new Vec(0, lift, 0)));
-        Vec control = start.lerp(end, .5).add(new Vec(0, lift * .2, 0));
-        return fixedFocus(start, limit(control), end);
+        // The boom rises first and swings out as it levels. Keep moving through the cut.
+        Vec up = new Vec(0, lift, 0), swing = lateral.scale((water ? 1 : 3) * amount);
+        Vec first = start.add(up.scale(.43)).add(swing.scale(.12));
+        Vec second = start.add(up.scale(.85)).add(swing.scale(.5));
+        return fixedFocus(start, limit(first), limit(second), limit(start.add(up).add(swing)));
     }
 
-    private Shot fixedFocus(Vec first, Vec control, Vec end) {
-        return new Shot(type, subject.add(first), subject.add(control), subject.add(end), subject, subject, FULL_LENGTH);
+    private Shot fixedFocus(Vec from, Vec first, Vec second, Vec end) {
+        var path = new CameraPath(subject.add(from), subject.add(first), subject.add(second), subject.add(end));
+        return new Shot(type, path, subject, subject, FULL_LENGTH);
     }
 
     /** Tracking 0 locks onto the subject. Tracking 1 keeps the camera facing the same direction. */
