@@ -24,6 +24,15 @@ class ViewQualityTest {
         assertTrue(plain > score(32, 32, 32, 32, 32, 32, 32, 32, 32) + 1);
     }
 
+    @Test void skyAboveABankDoesNotMakeTheBankAnOpenView() {
+        double bank = score(32, 32, 32, 6, 8, 7, 4, 4, 4);
+        double clearing = score(32, 32, 32, 6, 18, 7, 4, 4, 4);
+        double trail = score(32, 32, 32, 6, 8, 24, 4, 4, 4);
+        assertTrue(bank > 0 && bank < 4.5, "A sheltered view is a fallback when no better shot exists");
+        assertTrue(clearing > bank + 2);
+        assertTrue(trail > bank + 1.5, "An opening beside the subject still gives the eye a way through");
+    }
+
     @Test void aFlatWallDoesNotGainParallaxFromTheLens() {
         var pose = new Pose(new Vec(3, -2, 0), 145, 18);
         for (double aspect : new double[]{.5, 16.0 / 9, 21.0 / 9}) {

@@ -19,7 +19,7 @@ public final class ViewQuality {
         if (depth.length != 9) throw new IllegalArgumentException("Expected nine view samples");
         if (!Double.isFinite(pitch) || !Double.isFinite(depth[4]) || depth[4] < 3) return 0;
         int unknown = 0, near = 0, foreground = 0, distant = 0;
-        double open = 0, horizon = 0, nearest = RANGE, farthest = 0;
+        double open = 0, horizon = 0, reach = 0, nearest = RANGE, farthest = 0;
         for (int i = 0; i < depth.length; i++) {
             double distance = depth[i];
             if (!Double.isFinite(distance) || distance < 0) { unknown++; continue; }
@@ -29,7 +29,10 @@ public final class ViewQuality {
                 if (i >= 6) foreground++;
             }
             if (distance == RANGE) distant++;
-            if (i >= 3 && i <= 5) horizon += Math.min(1, distance / 20) * (i == 4 ? .5 : .25);
+            if (i >= 3 && i <= 5) {
+                horizon += Math.min(1, distance / 20) * (i == 4 ? .5 : .25);
+                reach = Math.max(reach, distance);
+            }
             open += Math.min(1, distance / 12);
             nearest = Math.min(nearest, distance);
             farthest = Math.max(farthest, distance);
@@ -39,7 +42,9 @@ public final class ViewQuality {
         boolean clearHorizon = Double.isFinite(depth[3]) && Double.isFinite(depth[5])
             && depth[3] >= 6 && depth[4] >= 6 && depth[5] >= 6;
         double occlusion = near - (clearHorizon ? .75 * foreground : 0) + unknown;
-        double layers = Math.min(1, (farthest - nearest) / 20);
+        // Sky above a bank can span the whole depth range. Reward that contrast
+        // in proportion to the opening through the middle of the frame.
+        double layers = Math.min(1, (farthest - nearest) / 20) * Math.clamp((reach - 3) / 12, 0, 1);
         double parallax = .5 * lateral(depth, 3) + .25 * (lateral(depth, 0) + lateral(depth, 6));
         double steep = outdoors ? Math.max(0, Math.abs(pitch) - 22) / 25 : 0;
         double empty = Math.max(0, distant - 5) * .65;
