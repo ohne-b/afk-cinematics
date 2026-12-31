@@ -55,6 +55,10 @@ final class CameraMove {
         return switch (type) {
             case PULL_AWAY -> new Vec(offset.x() * .52, offset.y(), offset.z() * .52);
             case LOW_PASS -> new Vec(offset.x(), scenery ? .25 : -.6, offset.z());
+            case SWOOP -> {
+                double height = Math.min(5, .4 * Math.hypot(offset.x(), offset.z()));
+                yield new Vec(offset.x(), Math.max(height, offset.y()), offset.z());
+            }
             case DESCENDING_PASS, FLYOVER -> water ? offset
                 : new Vec(offset.x(), Math.max(offset.y(), scenery ? 6 : 4), offset.z());
             case REVEAL -> {
@@ -76,6 +80,7 @@ final class CameraMove {
             case LOW_PASS, DRIFT -> trackingPass(duration);
             case REVEAL -> reveal(duration);
             case OVERHEAD -> overhead(duration);
+            case SWOOP -> swoop(duration);
             case FLYOVER -> scenery ? drive(duration) : flyover(duration);
             case FLY_THROUGH, TRAVERSE, DIAGONAL_GLIDE, RISING_PASS, DESCENDING_PASS, PULL_AWAY -> drive(duration);
             default -> throw new IllegalArgumentException("Unsupported camera move " + type);
@@ -132,13 +137,30 @@ final class CameraMove {
             push.scale(.85).add(across.scale(.56)).add(climb), push.add(across).add(climb), 0, duration);
     }
 
+    /** Dip toward the terrain, round the low point and climb out on a diagonal.
+     * The gaze leads the turn and lifts toward the horizon before the camera rises. */
+    private Shot swoop(double duration) {
+        double run = Math.min(20, .84 * radius);
+        double dip = Math.min(4.5, Math.min(.55 * start.y(), .22 * radius));
+        Vec ahead = forward.scale(run), across = lateral.scale(run);
+        Vec first = ahead.scale(.37).add(across.scale(.03)).add(new Vec(0, -dip, 0));
+        Vec second = ahead.scale(.8).add(across.scale(.21)).add(new Vec(0, -.88 * dip, 0));
+        Vec end = ahead.scale(.92).add(across.scale(.46)).add(new Vec(0, .25 * dip, 0));
+        Vec lead = ahead.scale(.84).add(across.scale(.73)).add(new Vec(0, 1.65 * dip + .32 * start.y(), 0));
+        Vec aim = subject.add(lead.scale(amount * duration / FULL_LENGTH));
+        return new Shot(type, path(first, second, end, duration), subject, aim, duration);
+    }
+
     /** Fit the whole gesture to each pace. Short takes have smaller moves, never faster ones. */
-    private Shot curve(Vec first, Vec second, Vec end, double tracking, double duration) {
-        double scale = amount * duration / FULL_LENGTH;
+    private CameraPath path(Vec first, Vec second, Vec end, double duration) {
         Vec eye = subject.add(start);
-        var path = new CameraPath(eye, subject.add(limit(start.add(first))), subject.add(limit(start.add(second))),
-            subject.add(limit(start.add(end)))).scaleAbout(eye, scale);
-        Vec aim = subject.add(path.end().subtract(eye).scale(tracking));
+        return new CameraPath(eye, subject.add(limit(start.add(first))), subject.add(limit(start.add(second))),
+            subject.add(limit(start.add(end)))).scaleAbout(eye, amount * duration / FULL_LENGTH);
+    }
+
+    private Shot curve(Vec first, Vec second, Vec end, double tracking, double duration) {
+        CameraPath path = path(first, second, end, duration);
+        Vec aim = subject.add(path.end().subtract(path.start()).scale(tracking));
         return new Shot(type, path, subject, aim, duration);
     }
 

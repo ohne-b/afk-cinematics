@@ -71,6 +71,8 @@ final class ShotSearch {
 
     static List<Shot.Type> stylesFor(Scene scene, CinematicConfig config) {
         var styles = new ArrayList<>(config.afkShots(scene.scenery()));
+        if (scene.kind() != Scene.Kind.LANDSCAPE && scene.kind() != Scene.Kind.AERIAL)
+            styles.remove(Shot.Type.SWOOP);
         if (scene.kind() == Scene.Kind.GROUND)
             styles.removeIf(type -> type == Shot.Type.FLYOVER || type == Shot.Type.OVERHEAD
                 || type == Shot.Type.REVEAL || type == Shot.Type.CRANE

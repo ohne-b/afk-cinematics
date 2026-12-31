@@ -64,7 +64,7 @@ final class ShotHistory {
         return switch (type) {
             case ARC, DRIFT, LOW_PASS, TRAVERSE, PORTRAIT -> Movement.LATERAL;
             case DOLLY, FLYOVER, FLY_THROUGH, DIAGONAL_GLIDE, PULL_AWAY -> Movement.DEPTH;
-            case CRANE, OVERHEAD, REVEAL, RISING_PASS, DESCENDING_PASS -> Movement.HEIGHT;
+            case CRANE, OVERHEAD, REVEAL, RISING_PASS, DESCENDING_PASS, SWOOP -> Movement.HEIGHT;
             case PAN, STILL -> Movement.TRIPOD;
             default -> Movement.OTHER;
         };

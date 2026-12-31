@@ -8,7 +8,7 @@ public record Shot(Type type, CameraPath path, Vec focusStart, Vec focusEnd, dou
         TRAIL(Use.TRAVEL), ESCORT(Use.TRAVEL), LEAD(Use.TRAVEL), WIDE_TRACK(Use.TRAVEL),
         ANGLER(Use.FISHING), CAST_LINE(Use.FISHING), FLOAT(Use.FISHING),
         LOW_ESCORT(Use.TRAVEL), HIGH_TRAIL(Use.TRAVEL), BROADSIDE(Use.TRAVEL), PASS_BY(Use.TRAVEL), OVERLOOK(Use.TRAVEL),
-        PORTRAIT(Use.PLAYER);
+        PORTRAIT(Use.PLAYER), SWOOP(Use.SCENERY);
 
         private enum Use { SHARED, PLAYER, SCENERY, TRAVEL, FISHING }
         private final Use use;

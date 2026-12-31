@@ -52,6 +52,8 @@
   "ohneb_afk_cinematics.pace.help": "%s to %s seconds before the next cut. Shorter shots keep the same calm camera speed.",
   "ohneb_afk_cinematics.shot.portrait": "Portrait",
   "ohneb_afk_cinematics.shot.portrait.help": "Ease closer and around the player while keeping their whole body in view.",
+  "ohneb_afk_cinematics.shot.swoop": "Swoop",
+  "ohneb_afk_cinematics.shot.swoop.help": "Dip toward the terrain and climb out in a sweeping turn.",
   "ohneb_afk_cinematics.shot.arc": "Orbit",
   "ohneb_afk_cinematics.shot.arc.help": "A slow arc around the subject.",
   "ohneb_afk_cinematics.shot.diagonal_glide": "Diagonal glide",
