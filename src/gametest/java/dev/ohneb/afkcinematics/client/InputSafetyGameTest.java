@@ -341,7 +341,13 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
         context.waitTicks(3);
         context.runOnClient(client -> {
             require(!AfkCinematics.ownsCamera(), "Held Drop did not wake the camera");
+            focused = false;
+            KeyMapping.set(drop, false);
+            focused = true;
+            KeyMapping.releaseAll();
+            KeyMapping.setAll();
             KeyMapping.set(drop, true);
+            require(!client.options.keyDrop.isDown(), "Restoring key states forgot a held controller Drop");
             KeyMapping.click(drop);
         });
         context.waitTicks(3);

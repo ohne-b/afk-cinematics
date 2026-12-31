@@ -249,9 +249,9 @@ public final class CinematicInput {
     }
 
     // Controllers can set a binding directly without ever reporting a physical key to INPUT.
-    public static boolean blockMappedDrop(KeyMapping binding, boolean down) {
+    public static boolean blockMappedDrop(KeyMapping binding, boolean down, boolean restoring) {
         if (binding == blockedDrop) {
-            if (!down && Minecraft.getInstance().isWindowActive()) blockedDrop = null;
+            if (!down && !restoring && Minecraft.getInstance().isWindowActive()) blockedDrop = null;
             return true;
         }
         if (!down || !ownsCamera() || manualControl() || binding != Minecraft.getInstance().options.keyDrop) return false;
