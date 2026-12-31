@@ -10,10 +10,8 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.ReadOnlyFileSystemException;
 import java.util.EnumSet;
 import java.util.Locale;
 
@@ -23,27 +21,27 @@ public final class ConfigStore {
             new JsonPrimitive(value.name().toLowerCase(Locale.ROOT)))
         .setPrettyPrinting().serializeNulls().create();
 
-    private final Path path;
     private final CinematicConfig config = new CinematicConfig();
     private JsonObject document = new JsonObject();
-    private boolean readable = true;
+    private ConfigFile file;
     private String error = "";
 
     public ConfigStore(Path path) {
-        this.path = path;
         try {
-            if (Files.notExists(path)) return;
-            document = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-            read();
+            var loaded = ConfigFile.load(path);
+            if (loaded.contents() != null) {
+                document = JsonParser.parseString(loaded.contents()).getAsJsonObject();
+                read();
+            }
+            file = loaded;
         } catch (IOException | RuntimeException exception) {
-            readable = false;
             config.enabled = false;
             error = "Could not read settings. The existing file was preserved.";
         }
     }
 
     public CinematicConfig config() { return config; }
-    public boolean readable() { return readable; }
+    public boolean readable() { return file != null; }
     public String error() { return error; }
 
     private void read() {
@@ -165,7 +163,7 @@ public final class ConfigStore {
 
     /** Publish the persisted snapshot in place, keeping active sessions bound to the same config. */
     public boolean save(CinematicConfig draft) {
-        if (!readable) return false;
+        if (!readable()) return false;
         if (draft.customMusic == null || draft.customMusic.length() > CinematicConfig.MAX_CUSTOM_MUSIC_LENGTH) {
             error = "Invalid custom sound event.";
             return false;
@@ -174,8 +172,8 @@ public final class ConfigStore {
         snapshot.normalize();
         var updated = encode(snapshot);
         try {
-            write(updated);
-        } catch (IOException | SecurityException exception) {
+            file = file.write(JSON.toJson(updated) + "\n");
+        } catch (IOException | SecurityException | ReadOnlyFileSystemException exception) {
             error = "Could not save settings.";
             return false;
         }
@@ -183,23 +181,5 @@ public final class ConfigStore {
         config.copyFrom(snapshot);
         error = "";
         return true;
-    }
-
-    private void write(JsonObject updated) throws IOException {
-        Path directory = path.toAbsolutePath().getParent();
-        Files.createDirectories(directory);
-        Path temporary = Files.createTempFile(directory, "afk-cinematics-", ".tmp");
-        try {
-            Files.writeString(temporary, JSON.toJson(updated) + "\n");
-            try {
-                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException | SecurityException failure) {
-            try { Files.deleteIfExists(temporary); }
-            catch (IOException | SecurityException cleanup) { failure.addSuppressed(cleanup); }
-            throw failure;
-        }
     }
 }
