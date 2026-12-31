@@ -97,7 +97,7 @@ class PlayerFramingTest {
         assertTrue(screen.lens().fits(tilted.sample(0), lower, WIDTH, HEIGHT, .98));
     }
 
-    @Test void anApproachingBodyOnlyPushesBackAsFarAsTheLensRequires() {
+    @Test void anApproachingBodyWidensTheViewGradually() {
         var screen = screen(30, .5);
         Shot composed = screen.compose(STILL, SUBJECT, 0);
         Vec previous = EYE;

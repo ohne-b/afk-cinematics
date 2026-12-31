@@ -88,14 +88,21 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         return best;
     }
 
-    /** Re-aim around a drifting body without restarting the take. Keep the path
-     * fixed unless approaching the camera has used up the room in the lens. */
+    /** Re-aim around a drifting body without restarting the take. Let the player
+     * float vertically in place and follow larger changes of horizontal bearing. */
     Shot follow(Shot shot, Vec original, Vec live) {
         if (original.equals(live)) return shot;
         Vec drift = live.subtract(original);
         // Give small surface ripples room to settle before the camera follows.
         Vec aim = drift.scale(Pose.ease(drift.length() / .25));
-        Shot aimed = shift(shot, aim, Vec.ZERO);
+        // A close camera can pan sharply when the player drifts past it. Ease
+        // into following at about five degrees of drift at the opening distance.
+        double slack = shot.start().distance(original) * .085;
+        double across = Math.hypot(drift.x(), drift.z());
+        double excess = Math.max(0, across - slack);
+        Vec move = excess == 0 ? Vec.ZERO
+            : new Vec(drift.x(), 0, drift.z()).scale(excess * excess / (across * across));
+        Shot aimed = shift(shot, aim, move);
         if (fits(aimed, live, .98)) return aimed;
 
         // Translating the whole move by the drift gives the original composition
@@ -104,7 +111,7 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         Shot best = shift(shot, drift, drift);
         for (int i = 0; i < 8; i++) {
             double scale = (low + high) * .5;
-            Shot candidate = shift(shot, aim.lerp(drift, scale), drift.scale(scale));
+            Shot candidate = shift(shot, aim.lerp(drift, scale), move.lerp(drift, scale));
             if (fits(candidate, live, .98)) {
                 best = candidate;
                 high = scale;
