@@ -28,11 +28,13 @@ class TravelPanTest {
     @Test void theHeadHasTheSameLagAcrossNorthAtEveryFrameRate() {
         Vec eye = new Vec(-17, 8, 2);
         for (int fps : new int[]{10, 15, 24, 60, 144}) {
-            var head = new RoadsideView(eye, new Pose(eye, 170, 10).lookAhead(12));
+            var head = new RoadsideView(eye, new Pose(eye, 170, 10).lookAhead(12), Vec.ZERO);
             for (int frame = 1; frame <= 2 * fps; frame++) {
                 double time = (double)frame / fps;
                 Vec aim = new Pose(eye, 170 + time * 20, 10 - time * 10).lookAhead(12);
-                Pose view = head.sample(aim, 1.0 / fps);
+                Pose forecast = head.preview(aim, Vec.ZERO, 1.0 / fps);
+                Pose view = head.sample(aim, Vec.ZERO, 1.0 / fps);
+                assertEquals(forecast, view);
                 double lag = (1 - Math.exp(-6 * time)) / 6;
                 assertEquals(170 + (time - lag) * 20, view.yaw(), 1e-8);
                 assertEquals(10 - (time - lag) * 10, view.pitch(), 1e-8);

@@ -301,15 +301,19 @@ public final class MovingGeometry implements Geometry {
             if (!windowAt(point)) return null;
         }
         Vec eye = roadside == null ? point : roadside.position();
-        // Keep the intended pan just inside the live framing limit, even at full lead.
-        Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth + .04, bodyHeight + .04);
-        if (roadside == null) roadside = new RoadsideView(eye, aim);
-        Pose view = roadside.sample(aim, cut ? 0 : elapsed);
+        // Leave lateral room for the pan to catch up independently of the chosen look room.
+        var safe = new Projection(projection.horizontal() * .7, projection.vertical());
+        Vec look = lead.planted(route);
+        Vec aim = safe.frame(eye, target, look, bodyWidth + .04, bodyHeight + .04);
+        if (roadside == null) roadside = new RoadsideView(eye, aim, target);
+        Pose view = roadside.sample(aim, target, cut ? 0 : elapsed);
         if (!route.usable(eye, 0) || !fits(view, target, .92)) return null;
+        if (roadsideLeaving) return view;
         double horizon = .8;
         Vec future = lead.predict(target, horizon);
-        roadsideLeaving |= lead.speed() > MAX_PLANTED_SPEED || eye.distance(future) > 27
-            || !fits(roadside.preview(future, horizon), future, .72) || !world.visible(eye, future);
+        Vec ahead = safe.frame(eye, future, look.add(future.subtract(target)), bodyWidth + .04, bodyHeight + .04);
+        roadsideLeaving = lead.speed() > MAX_PLANTED_SPEED || eye.distance(future) > 27
+            || !fits(roadside.preview(ahead, future, horizon), future, .72) || !world.visible(eye, future);
         return view;
     }
 

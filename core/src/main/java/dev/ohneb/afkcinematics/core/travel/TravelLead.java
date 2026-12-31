@@ -69,6 +69,6 @@ final class TravelLead {
     Vec planted(TravelRoute route) {
         // The pan already smooths horizontal movement. Keep the filtered height over jumps.
         Vec target = new Vec(route.target().x(), route.origin().y(), route.target().z());
-        return target.add(new Vec(velocity.x(), 0, velocity.z()).scale(.3 * strength));
+        return target.add(new Vec(velocity.x(), 0, velocity.z()).scale(.15 * strength));
     }
 }
