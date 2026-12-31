@@ -189,6 +189,12 @@ public final class WorldGeometry implements Geometry {
             && intersects(fluid.getShape(level, block), block, start, end, padding);
     }
 
+    // Vanilla extends the ends of a clip just past grid planes. Check the same
+    // neighboring columns as a sightline before it reads any blocks.
+    static boolean loadedForClip(ClientLevel level, Vec3 start, Vec3 end) {
+        return new Bounds(new AABB(start, end)).loaded(level);
+    }
+
     // Include owners of shapes such as moving pistons that extend into neighboring cells.
     private record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         Bounds(AABB box) {

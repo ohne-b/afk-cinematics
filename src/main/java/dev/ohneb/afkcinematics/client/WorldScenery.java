@@ -184,25 +184,17 @@ final class WorldScenery {
     }
 
     static double depth(ClientLevel level, Vec vantage, Vec direction, boolean water) {
-        Vec end = vantage.add(direction.scale(ViewQuality.RANGE));
-        int minX = (int)Math.floor(Math.min(vantage.x(), end.x())) >> 4;
-        int maxX = (int)Math.floor(Math.max(vantage.x(), end.x())) >> 4;
-        int minZ = (int)Math.floor(Math.min(vantage.z(), end.z())) >> 4;
-        int maxZ = (int)Math.floor(Math.max(vantage.z(), end.z())) >> 4;
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                if (!level.getChunkSource().hasChunk(x, z)) return -1;
-            }
-        }
+        var start = WorldGeometry.vector(vantage);
+        var end = WorldGeometry.vector(vantage.add(direction.scale(ViewQuality.RANGE)));
+        if (!WorldGeometry.loadedForClip(level, start, end)) return -1;
         // These bounded rays rank the view; WorldGeometry independently proves safety.
-        var hit = level.clip(new ClipContext(WorldGeometry.vector(vantage), WorldGeometry.vector(end),
-            ClipContext.Block.VISUAL, ClipContext.Fluid.ANY, CollisionContext.empty()) {
+        var hit = level.clip(new ClipContext(start, end, ClipContext.Block.VISUAL, ClipContext.Fluid.ANY,
+            CollisionContext.empty()) {
             @Override public VoxelShape getFluidShape(FluidState fluid, BlockGetter world, BlockPos position) {
                 return water && fluid.is(FluidTags.WATER) ? Shapes.empty() : super.getFluidShape(fluid, world, position);
             }
         });
-        return hit.getType() == HitResult.Type.MISS ? ViewQuality.RANGE
-            : hit.getLocation().distanceTo(WorldGeometry.vector(vantage));
+        return hit.getType() == HitResult.Type.MISS ? ViewQuality.RANGE : hit.getLocation().distanceTo(start);
     }
 
     private static boolean inside(ClientLevel level, Vec point) {

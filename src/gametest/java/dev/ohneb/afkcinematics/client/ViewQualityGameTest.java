@@ -56,6 +56,9 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
                 require(!geometry.clear(border, border), "Camera owner halo crossed into an unloaded chunk");
                 require(!geometry.visible(border, border.add(new Vec(0, 0, 2)), 0.2),
                     "Expanded sightline accepted an unloaded neighboring shape origin");
+                Vec inside = new Vec(Math.nextDown((double)(edge << 4)), border.y(), border.z());
+                require(WorldScenery.depth(client.level, inside, new Vec(-1, 0, 0), false) == -1,
+                    "Inward depth ray ignored vanilla's extension across the loaded chunk boundary");
             });
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
