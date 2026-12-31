@@ -5,6 +5,7 @@ import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -39,6 +40,7 @@ public final class WideSceneryGameTest implements FabricClientGameTest {
                     low |= scene.kind() == Scene.Kind.GROUND;
                 }
                 require(high && low, "Wide scenery search lost high or low viewpoints");
+                checkShoreline(client.level, geometry, anchor, entry);
                 Vec start = anchor.add(new Vec(-10, 12, -10)), end = anchor.add(new Vec(10, 2, 10));
                 require(geometry.visible(start, end, 0.1), "Clear long diagonal was rejected");
                 require(!geometry.visible(start, start.add(new Vec(33, 0, 0))), "Sightline exceeded its bounded range");
@@ -51,6 +53,24 @@ public final class WideSceneryGameTest implements FabricClientGameTest {
             });
         } finally {
             context.runOnClient(client -> { AfkCinematics.stop(); focused = null; });
+        }
+    }
+
+    private static void checkShoreline(ClientLevel level, WorldGeometry geometry, Vec anchor, Pose entry) {
+        // The near probe looks south over a flat lawn. Put a water edge east of its center.
+        BlockPos bank = BlockPos.containing(WorldGeometry.vector(anchor)).below().south(8).east(2);
+        var channel = BlockPos.betweenClosed(bank.north(2), bank.south(2));
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        for (BlockPos block : channel) require(level.getBlockState(block).is(Blocks.GRASS_BLOCK), "Missing flat lawn");
+        try {
+            for (BlockPos block : channel) level.setBlock(block, Blocks.WATER.defaultBlockState(), flags);
+            Scene shore = geometry.scenery(anchor, entry, 0, 0);
+            require(shore != null && shore.focus().x() == bank.getX() + .5 && shore.vantage().x() > shore.focus().x(),
+                "The near probe did not turn along the shoreline");
+            require(geometry.clear(shore.vantage(), shore.vantage()) && geometry.visible(shore.vantage(), shore.focus()),
+                "The shoreline camera was obstructed");
+        } finally {
+            for (BlockPos block : channel) level.setBlock(block, Blocks.GRASS_BLOCK.defaultBlockState(), flags);
         }
     }
 }
