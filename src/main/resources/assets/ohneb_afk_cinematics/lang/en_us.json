@@ -83,6 +83,8 @@
   "ohneb_afk_cinematics.shots.set.travel": "Following",
   "ohneb_afk_cinematics.shots.set.fishing": "Fishing",
   "ohneb_afk_cinematics.shots.set.help": "Choose a group to edit. Presets affect only this group. Manual views keep a fixed fallback if the whole group is off.",
+  "ohneb_afk_cinematics.shots.selected": "%s of %s selected",
+  "ohneb_afk_cinematics.shots.single": "Shift-click or press Shift + Space to keep just one shot in this group.",
   "ohneb_afk_cinematics.shots.all": "Enable all",
   "ohneb_afk_cinematics.shots.moving": "Moving only",
   "ohneb_afk_cinematics.shot.fly_through": "Fly-through",

@@ -101,12 +101,26 @@ final class SettingsWidgets {
         };
     }
 
-    // The wheel belongs to the page. A vanilla CycleButton would also change the hovered setting.
     //? if >=1.21.11 {
-    static final class Choice<T extends Enum<T>> extends Button.Plain {
+    abstract static class ShiftButton extends Button.Plain {
     //?} else {
-    /*static final class Choice<T extends Enum<T>> extends Button {
+    /*abstract static class ShiftButton extends Button {
     *///?}
+        ShiftButton(Component message) {
+            super(0, 0, 100, 20, message, ignored -> { }, DEFAULT_NARRATION);
+        }
+
+        abstract void press(boolean shift);
+
+        //? if >=1.21.9 {
+        @Override public void onPress(InputWithModifiers input) { press(input.hasShiftDown()); }
+        //?} else {
+        /*@Override public void onPress() { press(Screen.hasShiftDown()); }
+        *///?}
+    }
+
+    // The wheel belongs to the page. A vanilla CycleButton would also change the hovered setting.
+    static final class Choice<T extends Enum<T>> extends ShiftButton {
         private final String key;
         private final T[] values;
         private final Function<T, Component> title;
@@ -119,7 +133,7 @@ final class SettingsWidgets {
         }
 
         Choice(String key, T initial, Function<T, Component> title, Consumer<T> change, Function<T, Component> help) {
-            super(0, 0, 100, 20, label(key, title.apply(initial)), ignored -> { }, DEFAULT_NARRATION);
+            super(label(key, title.apply(initial)));
             this.key = key;
             this.title = title;
             this.help = help;
@@ -129,8 +143,8 @@ final class SettingsWidgets {
             setTooltip(Tooltip.create(help.apply(initial)));
         }
 
-        private void cycle(int step) {
-            index = Math.floorMod(index + step, values.length);
+        @Override void press(boolean shift) {
+            index = Math.floorMod(index + (shift ? -1 : 1), values.length);
             T next = values[index];
             setMessage(label(key, title.apply(next)));
             setTooltip(Tooltip.create(help.apply(next)));
@@ -138,15 +152,13 @@ final class SettingsWidgets {
         }
 
         //? if >=1.21.9 {
-        @Override public void onPress(InputWithModifiers input) { cycle(input.hasShiftDown() ? -1 : 1); }
         @Override public boolean keyPressed(KeyEvent event) {
             int key = event.key();
         //?} else {
-        /*@Override public void onPress() { cycle(Screen.hasShiftDown() ? -1 : 1); }
-        @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        /*@Override public boolean keyPressed(int key, int scan, int modifiers) {
         *///?}
             if (active && isFocused() && (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT)) {
-                cycle(key == InputConstants.KEY_RIGHT ? 1 : -1);
+                press(key == InputConstants.KEY_LEFT);
                 return true;
             }
             //? if >=1.21.9 {

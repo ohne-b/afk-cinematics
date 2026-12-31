@@ -3,7 +3,6 @@ package dev.ohneb.afkcinematics.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.ConfigStore;
-import dev.ohneb.afkcinematics.core.Shot;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -17,7 +16,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 
@@ -25,17 +23,6 @@ import static dev.ohneb.afkcinematics.client.SettingsWidgets.*;
 
 public final class SettingsScreen extends Screen {
     private enum Page { GENERAL, AFK, CAMERA, SHOTS, MUSIC }
-    private enum ShotSet {
-        SCENERY, TRAVEL, FISHING;
-
-        boolean includes(Shot.Type type) {
-            return switch (this) {
-                case SCENERY -> !type.travelOnly() && !type.fishingOnly();
-                case TRAVEL -> type.travelOnly();
-                case FISHING -> type.fishingOnly();
-            };
-        }
-    }
 
     private static final int ROW = 22;
     private final Screen parent;
@@ -43,16 +30,15 @@ public final class SettingsScreen extends Screen {
     private final CinematicConfig draft = store.config().copy();
     private final EnumMap<Page, List<AbstractWidget>> pages = new EnumMap<>(Page.class);
     private final EnumMap<Page, Integer> offsets = new EnumMap<>(Page.class);
-    private final EnumMap<Shot.Type, Button> shots = new EnumMap<>(Shot.Type.class);
     private Page page = Page.GENERAL;
-    private ShotSet shotSet = ShotSet.SCENERY;
-    private Button binding, group, all, moving, up, down, done;
+    private ShotSettings shots;
+    private Button binding, up, down, done;
     private NumberField delay, fps;
     private EditBox sound;
     private boolean saveFailed, missingSound;
     private AbstractWidget firstVisible, pendingFocus;
     private int left, top, panelWidth, contentLeft, contentWidth;
-    private int offset, visibleRows, maxOffset;
+    private int offset, visibleRows, pageSize, maxOffset;
 
     public SettingsScreen(Screen parent) {
         super(text("settings"));
@@ -67,7 +53,11 @@ public final class SettingsScreen extends Screen {
         pages.put(Page.AFK, afk());
         pages.put(Page.CAMERA, camera());
         pages.put(Page.MUSIC, music());
-        createShotControls();
+        shots = new ShotSettings(draft, () -> {
+            offset = 0;
+            rebuildWidgets();
+            focus(shots.selector());
+        });
         up = scrollButton("↑", "scroll.up", -1);
         down = scrollButton("↓", "scroll.down", 1);
         done = Button.builder(CommonComponents.GUI_DONE, button -> onClose()).build();
@@ -150,72 +140,9 @@ public final class SettingsScreen extends Screen {
         );
     }
 
-    private void createShotControls() {
-        group = new Choice<>("shots.set", shotSet, value -> text("shots.set." + name(value)), value -> {
-            shotSet = value;
-            offset = 0;
-            rebuildWidgets();
-            focus(group);
-        });
-        all = Button.builder(text("shots.all"), button -> preset(false)).build();
-        moving = Button.builder(text("shots.moving"), button -> preset(true)).build();
-        for (Shot.Type type : Shot.Type.values()) {
-            shots.put(type, Button.builder(Component.empty(), button -> {
-                if (!draft.shots.contains(type)) draft.shots.add(type);
-                else if (draft.shots.size() > 1) draft.shots.remove(type);
-                refreshShots();
-            }).build());
-        }
-    }
-
     private void checkSound() {
         missingSound = !CinematicMusic.customAvailable(draft.customMusic);
         sound.setTextColor(missingSound ? 0xFFFF7777 : 0xFFFFFFFF);
-    }
-
-    private boolean blockedByTravelSetting(Shot.Type type) {
-        return type == Shot.Type.LEAD && !draft.frontTravel;
-    }
-
-    private void preset(boolean movingOnly) {
-        for (Shot.Type type : Shot.Type.values()) {
-            if (shotSet.includes(type) && !blockedByTravelSetting(type)) draft.shots.add(type);
-        }
-        if (movingOnly) {
-            draft.shots.remove(Shot.Type.PAN);
-            draft.shots.remove(Shot.Type.STILL);
-        }
-        refreshShots();
-    }
-
-    private void refreshShots() {
-        shots.forEach((type, button) -> {
-            boolean enabled = draft.shots.contains(type);
-            boolean last = enabled && draft.shots.size() == 1;
-            boolean front = blockedByTravelSetting(type);
-            String key = "shot." + name(type);
-            button.active = store.readable() && !last && !front;
-            button.setMessage(toggleLabel(key, enabled));
-            button.setTooltip(Tooltip.create(text(front ? "shots.front_off" : last ? "shots.last" : key + ".help")));
-        });
-    }
-
-    private List<List<AbstractWidget>> rows() {
-        if (page != Page.SHOTS) return pages.get(page).stream().map(List::of).toList();
-        refreshShots();
-        List<List<AbstractWidget>> rows = new ArrayList<>();
-        rows.add(List.of(group));
-        if (shotSet != ShotSet.SCENERY) rows.add(List.of(all));
-        else if (contentWidth >= 180) rows.add(List.of(all, moving));
-        else {
-            rows.add(List.of(all));
-            rows.add(List.of(moving));
-        }
-        var buttons = shots.entrySet().stream().filter(entry -> shotSet.includes(entry.getKey()))
-            .<AbstractWidget>map(entry -> entry.getValue()).toList();
-        int columns = contentWidth >= 280 ? 2 : 1;
-        for (int i = 0; i < buttons.size(); i += columns) rows.add(buttons.subList(i, Math.min(i + columns, buttons.size())));
-        return rows;
     }
 
     @Override protected void init() {
@@ -240,7 +167,8 @@ public final class SettingsScreen extends Screen {
         contentLeft = left + sidebar + (width < 320 ? 6 : 12);
         contentWidth = left + panelWidth - contentLeft - 16;
         visibleRows = Math.max(1, available / ROW);
-        placeRows(rows());
+        placeRows(page == Page.SHOTS ? shots.rows(font, contentWidth)
+            : pages.get(page).stream().map(List::of).toList());
         int right = left + panelWidth;
         if (store.readable()) {
             var cancel = Button.builder(CommonComponents.GUI_CANCEL, button -> AfkCinematics.showScreen(parent)).build();
@@ -253,8 +181,12 @@ public final class SettingsScreen extends Screen {
         maxOffset = Math.max(0, rows.size() - visibleRows);
         offset = Math.clamp(offset, 0, maxOffset);
         firstVisible = done;
-        for (int i = offset; i < Math.min(offset + visibleRows, rows.size()); i++) {
-            var row = rows.get(i);
+        // Keep the group selector reachable even at the end of a long list.
+        boolean pinGroup = page == Page.SHOTS && visibleRows > 1;
+        pageSize = pinGroup ? visibleRows - 1 : visibleRows;
+        for (int rowIndex = 0; rowIndex < visibleRows && offset + rowIndex < rows.size(); rowIndex++) {
+            boolean pinned = pinGroup && rowIndex == 0;
+            var row = rows.get(pinned ? 0 : offset + rowIndex);
             int columnWidth = (contentWidth - (row.size() - 1) * 4) / row.size();
             int x = contentLeft;
             for (var widget : row) {
@@ -264,8 +196,8 @@ public final class SettingsScreen extends Screen {
                     input.setEditable(store.readable() && input.active);
                 }
                 widget.active &= store.readable();
-                if (firstVisible == done && widget.active) firstVisible = widget;
-                place(widget, x + columnWidth - w, top + (i - offset) * ROW, w, 20);
+                if (!pinned && firstVisible == done && widget.active) firstVisible = widget;
+                place(widget, x + columnWidth - w, top + rowIndex * ROW, w, 20);
                 x += columnWidth + 4;
             }
         }
@@ -306,7 +238,7 @@ public final class SettingsScreen extends Screen {
         page = destination;
         offset = offsets.getOrDefault(page, 0);
         rebuildWidgets();
-        pendingFocus = firstVisible;
+        pendingFocus = page == Page.SHOTS && shots.selector().active ? shots.selector() : firstVisible;
     }
 
     // Minecraft assigns mouse focus after the pressed button's callback.
@@ -370,7 +302,7 @@ public final class SettingsScreen extends Screen {
     /*@Override public boolean keyPressed(int key, int scan, int modifiers) {
     *///?}
         if (maxOffset > 0 && (key == InputConstants.KEY_PAGEUP || key == InputConstants.KEY_PAGEDOWN)) {
-            scroll(key == InputConstants.KEY_PAGEUP ? -visibleRows : visibleRows);
+            scroll(key == InputConstants.KEY_PAGEUP ? -pageSize : pageSize);
             pendingFocus = firstVisible;
             return true;
         }
@@ -405,9 +337,21 @@ public final class SettingsScreen extends Screen {
                 graphics.drawString(font, label.getString(), contentLeft, input.getY() + 6, input.active ? 0xFFFFFFFF : 0xFFA0A0A0);
             }
         }
-        var lines = font.split(status(), panelWidth);
+        Component message = status();
+        int color = 0xFFFFBE89;
+        if (page == Page.SHOTS && store.readable()) {
+            Component summary = shots.summary();
+            int x = left + panelWidth - font.width(summary);
+            if (x > left + font.width(title) + 4)
+                graphics.drawString(font, summary, x, top - 15, 0xFFFFFFFF);
+            if (message.getString().isEmpty()) {
+                message = text("shots.single");
+                color = 0xFFC0C0C0;
+            }
+        }
+        var lines = font.split(message, panelWidth);
         for (int i = 0; i < Math.min(2, lines.size()); i++)
-            graphics.drawString(font, lines.get(i), left, height - 45 + i * 10, 0xFFFFBE89);
+            graphics.drawString(font, lines.get(i), left, height - 45 + i * 10, color);
         if (maxOffset > 0) {
             int y = top + 16, space = visibleRows * ROW - 34;
             int thumb = Math.max(4, space * visibleRows / (maxOffset + visibleRows));

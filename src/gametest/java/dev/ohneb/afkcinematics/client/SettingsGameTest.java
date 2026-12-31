@@ -68,6 +68,12 @@ public final class SettingsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> {
                     generalAndNumbers(screen, fixture);
                     shots(screen);
+                    require(fixture.config().shots.equals(EnumSet.allOf(Shot.Type.class)),
+                        "Editing shot groups reached the live selection");
+                });
+                context.takeScreenshot(TestScreenshotOptions.of("shot-settings").withDestinationDir(artifacts));
+                context.runOnClient(client -> {
+                    press(screen, "Enable all");
                     camera(screen);
                 });
                 context.takeScreenshot(TestScreenshotOptions.of("camera-settings").withDestinationDir(artifacts));
@@ -132,6 +138,9 @@ public final class SettingsGameTest implements FabricClientGameTest {
         go(screen, "Shots");
         showShotSet(screen, Shot.Type.LEAD);
         require(!button(screen, "Leading shot: ON").active, "Front-only shot remained selectable");
+        click(screen, button(screen, "Trailing shot: ON"), 1);
+        button(screen, "Side follow: OFF");
+        require(!button(screen, "Leading shot: ON").active, "Isolating a shot changed a locked choice");
         go(screen, "General");
         press(screen, "Front travel shots: OFF");
         go(screen, "Shots");
@@ -205,13 +214,27 @@ public final class SettingsGameTest implements FabricClientGameTest {
         showShotSet(screen, Shot.Type.PAN);
         require(!button(screen, "Panorama: ON").active, "Last shot could be disabled");
         press(screen, "Moving only");
-        button(screen, "Panorama: OFF");
+        var pan = button(screen, "Panorama: OFF");
+        screen.setFocused(pan);
+        pan.setFocused(true);
+        require(screen.keyPressed(SHIFT_SPACE), "Could not isolate a shot from the keyboard");
+        require(!button(screen, "Panorama: ON").active, "Shift-Space failed to isolate a disabled shot");
+        button(screen, "Orbit: OFF");
         showShotSet(screen, Shot.Type.TRAIL);
         button(screen, "Trailing shot: OFF");
         for (Shot.Type type : new Shot.Type[]{Shot.Type.PAN, Shot.Type.TRAIL, Shot.Type.ANGLER}) {
             showShotSet(screen, type);
             press(screen, "Enable all");
         }
+        showShotSet(screen, Shot.Type.ARC);
+        click(screen, button(screen, "Orbit: ON"), 1);
+        button(screen, "Push / pull: OFF");
+        showShotSet(screen, Shot.Type.TRAIL);
+        button(screen, "Trailing shot: ON");
+        showShotSet(screen, Shot.Type.ANGLER);
+        button(screen, "Along the bank: ON");
+        showShotSet(screen, Shot.Type.ARC);
+        button(screen, "Orbit: ON");
     }
 
     private static void camera(SettingsScreen screen) {
@@ -285,6 +308,15 @@ public final class SettingsGameTest implements FabricClientGameTest {
                 screen.mouseScrolled(0, 0, 0, -1);
             }
         }
+        var selector = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+            .filter(button -> button.getMessage().getString().startsWith("For: ")).findFirst().orElseThrow(
+                () -> new AssertionError("The shot group scrolled out of view"));
+        int y = selector.getY();
+        require(screen.keyPressed(new KeyEvent(InputConstants.KEY_PAGEUP, 0, 0)), "Page Up did not scroll");
+        screen.tick();
+        require(screen.getFocused() != selector && screen.children().contains(screen.getFocused()),
+            "Paging lost the first visible setting");
+        require(screen.children().contains(selector) && selector.getY() == y, "Paging moved the shot group");
         for (Shot.Type type : Shot.Type.values()) {
             showShotSet(screen, type);
             button(screen, shotLabel(type));
@@ -370,7 +402,11 @@ public final class SettingsGameTest implements FabricClientGameTest {
     }
 
     private static void click(SettingsScreen screen, AbstractWidget widget) {
+        click(screen, widget, 0);
+    }
+
+    private static void click(SettingsScreen screen, AbstractWidget widget, int modifiers) {
         screen.mouseClicked(new MouseButtonEvent(widget.getX() + 5, widget.getY() + 5,
-            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, modifiers)), false);
     }
 }
