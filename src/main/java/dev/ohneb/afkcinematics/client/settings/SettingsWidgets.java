@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.client;
+package dev.ohneb.afkcinematics.client.settings;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig.Range;

@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
 import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;

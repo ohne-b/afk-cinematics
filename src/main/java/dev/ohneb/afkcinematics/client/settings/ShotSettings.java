@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.client;
+package dev.ohneb.afkcinematics.client.settings;
 
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 
-import static dev.ohneb.afkcinematics.client.SettingsWidgets.*;
+import static dev.ohneb.afkcinematics.client.settings.SettingsWidgets.*;
 
 /** Group edits apply to the draft, leaving unavailable shots and other groups untouched. */
 final class ShotSettings {

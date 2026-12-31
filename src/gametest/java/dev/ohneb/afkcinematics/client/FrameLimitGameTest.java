@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.world.Difficulty;

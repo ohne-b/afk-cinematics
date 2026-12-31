@@ -1,8 +1,8 @@
 package dev.ohneb.afkcinematics.smoke;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
-import dev.ohneb.afkcinematics.client.SettingsScreen;
 import dev.ohneb.afkcinematics.client.WorldGeometry;
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;

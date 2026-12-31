@@ -1,6 +1,8 @@
-package dev.ohneb.afkcinematics.client;
+package dev.ohneb.afkcinematics.client.settings;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicMusic;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import dev.ohneb.afkcinematics.core.config.ConfigStore;

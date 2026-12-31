@@ -1,6 +1,8 @@
-package dev.ohneb.afkcinematics.client;
+package dev.ohneb.afkcinematics.client.settings;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.client.AfkCinematics;
+import dev.ohneb.afkcinematics.client.CinematicMusic;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import dev.ohneb.afkcinematics.core.config.ConfigStore;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,7 +21,7 @@ import net.minecraft.network.chat.Component;
 import java.util.EnumMap;
 import java.util.List;
 
-import static dev.ohneb.afkcinematics.client.SettingsWidgets.*;
+import static dev.ohneb.afkcinematics.client.settings.SettingsWidgets.*;
 
 public final class SettingsScreen extends Screen {
     private enum Page { GENERAL, AFK, CAMERA, SHOTS, MUSIC }
