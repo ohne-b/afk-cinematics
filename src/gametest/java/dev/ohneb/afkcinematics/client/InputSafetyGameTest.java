@@ -346,6 +346,19 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 KeyMapping.resetMapping();
             });
             start(context);
+            context.runOnClient(client -> {
+                client.options.keyDrop.setDown(true);
+                require(!AfkCinematics.ownsCamera(), "Direct Drop did not wake the camera");
+                client.options.keyUse.setDown(false);
+                KeyMapping.click(drop);
+                require(!client.options.keyDrop.consumeClick() && !client.options.keyUse.consumeClick(),
+                    "Releasing shared Use forgot the controller's Drop hold");
+                client.options.keyDrop.setDown(false);
+                client.options.keyUse.setDown(true);
+                require(client.options.keyUse.isDown(), "Releasing the owning Drop did not restore shared Use");
+                client.options.keyUse.setDown(false);
+            });
+            start(context);
             context.runOnClient(client -> KeyMapping.click(drop));
             context.waitTicks(3);
             context.runOnClient(client -> {
