@@ -35,6 +35,21 @@ class ShotHistoryTest {
         assertTrue(history.sceneScore(opposite) > history.sceneScore(RIDGE));
     }
 
+    @Test void advancingMidPassPenalizesTheLastVisibleFrameInsteadOfTheUnseenFinish() {
+        var history = new ShotHistory();
+        var start = new Vec(-18, 2, -10);
+        var end = new Vec(18, 2, -10);
+        var pass = new Shot(TRAVERSE, CameraPath.line(start, end), new Vec(-18, 0, 0), new Vec(18, 0, 0), 40);
+        history.add(RIDGE, pass);
+        assertEquals(0, history.viewPenalty(pass.sample(20), true));
+        history.departing(pass.sample(20));
+        assertEquals(10, history.viewPenalty(pass.sample(0), true));
+        assertEquals(10, history.viewPenalty(pass.sample(20), true));
+        assertEquals(0, history.viewPenalty(pass.sample(40), true));
+        assertEquals(TRAVERSE, history.lastType());
+        assertSame(RIDGE, history.lastLandscape());
+    }
+
     @Test void varyMotionBeforeRepeatingAndDoNotStarveAnUnusedMove() {
         var history = new ShotHistory();
         var choices = new ArrayList<>(List.of(FLY_THROUGH, PULL_AWAY, REVEAL, PAN));

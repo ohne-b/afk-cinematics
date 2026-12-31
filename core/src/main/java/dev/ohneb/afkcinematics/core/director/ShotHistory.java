@@ -29,13 +29,21 @@ final class ShotHistory {
         // A repeat starts a new round. Moves skipped by terrain keep their priority.
         if (lastRound.getOrDefault(shot.type(), -1) == round) round++;
         lastRound.put(shot.type(), round);
-        // Player searches compare bearings to the subject. Look room can change the
-        // rendered yaw by several degrees without changing the camera angle at all.
-        boolean player = scene.kind() == Scene.Kind.PLAYER;
-        Pose first = player ? Pose.lookingAt(shot.start(), scene.focus()) : shot.sample(0);
-        Pose last = player ? Pose.lookingAt(shot.end(), scene.focus()) : shot.sample(shot.duration());
-        takes.add(new Take(scene, shot.type(), first, last));
+        takes.add(new Take(scene, shot.type(), angle(scene, shot.sample(0)), angle(scene, shot.sample(shot.duration()))));
         if (takes.size() > RECENT_VIEWS) takes.removeFirst();
+    }
+
+    /** A manual advance can leave halfway through a long move. Replace the predicted
+     * exit before ranking a fresh plan, then record the last frame at the actual cut. */
+    void departing(Pose pose) {
+        if (empty()) return;
+        Take take = takes.getLast();
+        takes.set(takes.size() - 1, new Take(take.scene(), take.type(), take.opening(), angle(take.scene(), pose)));
+    }
+
+    private static Pose angle(Scene scene, Pose pose) {
+        // Player searches compare bearings to the subject, independently of look room.
+        return scene.kind() == Scene.Kind.PLAYER ? Pose.lookingAt(pose.position(), scene.focus()) : pose;
     }
 
     boolean empty() { return takes.isEmpty(); }

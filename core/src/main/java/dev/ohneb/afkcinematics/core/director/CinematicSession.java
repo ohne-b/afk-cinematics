@@ -194,6 +194,7 @@ public final class CinematicSession {
         framed = destination;
         recompose = false;
         wildlife = scene.animal() == null ? null : new WildlifeShot(destination, time);
+        history.departing(current);
         history.add(scene, destination);
         take++;
         current = next;
@@ -323,6 +324,7 @@ public final class CinematicSession {
     }
 
     private void replacePlan(Advance reason) {
+        history.departing(current);
         advance = reason;
         pending = null;
         handoff = clock.now();
