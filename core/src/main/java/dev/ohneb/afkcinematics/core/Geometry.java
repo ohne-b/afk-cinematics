@@ -17,6 +17,18 @@ public interface Geometry {
     /** Snapshot of the selected animal, only while loaded, eligible and visible from this camera. */
     record WildlifeTarget(Vec center, double width, double height) {
         public Vec focus() { return center.add(new Vec(0, .05 * height, 0)); }
+
+        public Vec vantage(double bearing, int probe) {
+            double angle = Math.toRadians(bearing + probe * 137.5);
+            double radius = Math.clamp(width * 5, 5, 9);
+            // Keep the horizon in a close portrait. Try higher ground and a level view on retries.
+            double lift = switch (probe % 3) {
+                case 0 -> .25;
+                case 1 -> .7;
+                default -> 0;
+            };
+            return focus().add(new Vec(Math.sin(angle) * radius, lift, Math.cos(angle) * radius));
+        }
     }
     default WildlifeTarget wildlifeTarget(Scene scene, Vec camera) { return null; }
 

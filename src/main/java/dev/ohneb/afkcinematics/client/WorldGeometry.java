@@ -76,10 +76,9 @@ public final class WorldGeometry implements Geometry {
         }
         if (animals.isEmpty()) return null;
         Mob animal = animals.get(probe % animals.size());
-        Vec focus = target(animal).focus();
-        double angle = Math.toRadians(bearing + probe * 137.5);
-        double radius = Math.clamp(animal.getBbWidth() * 5, 5, 9);
-        Vec camera = focus.add(new Vec(Math.sin(angle) * radius, .7, Math.cos(angle) * radius));
+        var live = target(animal);
+        Vec focus = live.focus();
+        Vec camera = live.vantage(bearing, probe);
         if (!clear(camera, camera) || !visible(camera, focus, .15)) return null;
         double quality = WorldScenery.quality(level, Pose.lookingAt(camera, focus), false, false);
         if (quality < 4) return null;
