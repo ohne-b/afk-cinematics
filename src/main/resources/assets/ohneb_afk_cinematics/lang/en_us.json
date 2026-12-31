@@ -88,6 +88,7 @@
   "ohneb_afk_cinematics.shots.selected": "%s of %s selected",
   "ohneb_afk_cinematics.shots.single": "Shift-click or press Shift + Space to keep just one shot in this group.",
   "ohneb_afk_cinematics.shots.need_player": "Enable a player shot such as %s for AFK views.",
+  "ohneb_afk_cinematics.shots.need_scenery": "Enable a scenery shot such as %s for AFK views.",
   "ohneb_afk_cinematics.shots.need_afk": "Enable at least one shot in %s for AFK views.",
   "ohneb_afk_cinematics.shots.all": "Enable all",
   "ohneb_afk_cinematics.shots.moving": "Moving only",

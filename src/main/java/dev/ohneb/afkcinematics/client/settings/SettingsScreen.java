@@ -355,9 +355,11 @@ public final class SettingsScreen extends Screen {
         if (page == Page.MUSIC && draft.music && sound.active && missingSound) return text("customMusic.missing");
         if (!AfkCinematics.conflict().isEmpty()) return text("conflict", AfkCinematics.conflict());
         if ((page == Page.AFK || page == Page.SHOTS) && draft.enabled && draft.automatic && !draft.hasAfkShots()) {
-            return draft.subject == CinematicConfig.Subject.PLAYER
-                ? text("shots.need_player", text("shot.arc"))
-                : text("shots.need_afk", text("shots.set.scenery"));
+            return switch (draft.subject) {
+                case PLAYER -> text("shots.need_player", text("shot.arc"));
+                case SCENERY -> text("shots.need_scenery", text("shot.fly_through"));
+                case MIXED -> text("shots.need_afk", text("shots.set.scenery"));
+            };
         }
         return Component.empty();
     }

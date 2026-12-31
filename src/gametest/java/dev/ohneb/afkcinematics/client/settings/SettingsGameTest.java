@@ -262,10 +262,17 @@ public final class SettingsGameTest implements FabricClientGameTest {
         press(screen, "AFK auto-start: OFF");
         go(screen, "Shots");
         require(screen.status().equals(playerWarning), "Changing tabs lost the incompatible subject warning");
+        button(screen, "Portrait: OFF").onPress(SHIFT_SPACE);
+        require(screen.status().getString().isEmpty(), "Portrait was unavailable for player shots");
+        go(screen, "AFK");
+        press(screen, "Subject: Player");
+        require(screen.status().equals(text("shots.need_scenery", text("shot.fly_through"))),
+            "Scenery accepted a portrait-only selection");
+        go(screen, "Shots");
         press(screen, "Enable all");
         require(screen.status().getString().isEmpty(), "A preset left a stale selection warning");
         go(screen, "AFK");
-        button(screen, "Subject: Player").onPress(SHIFT_SPACE);
+        press(screen, "Subject: Scenery");
     }
 
     private static void camera(SettingsScreen screen) {
