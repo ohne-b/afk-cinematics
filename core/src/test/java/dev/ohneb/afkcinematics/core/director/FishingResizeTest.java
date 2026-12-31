@@ -25,8 +25,10 @@ class FishingResizeTest {
         boolean blocked, tightClearance;
         double limit = 32, longestSweep;
         Vec hidden;
+        int blockedAttempts;
         @Override public boolean clear(Vec from, Vec to, double margin) {
             longestSweep = Math.max(longestSweep, from.distance(to));
+            if (blocked) blockedAttempts++;
             return !blocked && to.length() + margin <= limit && (!tightClearance || margin == 0 || to.length() < 1.25);
         }
         @Override public boolean visible(Vec from, Vec to, double margin) { return !to.equals(hidden); }
@@ -63,6 +65,46 @@ class FishingResizeTest {
         assertFramed(session.frame(3 * TICK), NARROW, FLOAT);
         assertEquals(1, session.take());
         assertTrue(session.fishingView());
+    }
+
+    @Test void longCastsCanUseTheNextAngleWhenTheFirstPairCannotFit() {
+        checkNarrowCut(Shot.Type.ANGLER, 0, 23.5, 30, 0);
+        checkNarrowCut(Shot.Type.CAST_LINE, 0, 23.5, 30, 0);
+    }
+
+    @Test void theWorldAlignedBodyStillFitsAfterRotatingTheCourse() {
+        checkNarrowCut(Shot.Type.CAST_LINE, 20, 16, 70, 200);
+    }
+
+    private void checkNarrowCut(Shot.Type style, int seed, double range, int fov, double heading) {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(style);
+        config.transition = CinematicConfig.Transition.CUT;
+        config.letterbox = true;
+        config.customFov = fov;
+        config.useGameFov = false;
+        Vec hook = new Vec(0, -1.05, range).rotateY(45);
+        var moving = new MovingGeometry(shore, PLAYER, 0);
+        moving.framing(Scene.Kind.FISHING, true);
+        moving.course(heading);
+        var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0, config, moving,
+            new Random(seed), Scene.Kind.FISHING, hook);
+        session.viewport(fov, WIDE, true, .6, 1.3);
+        for (int tick = 0; tick < 3; tick++) session.tick(tick * TICK);
+        session.viewport(fov, NARROW, true, .6, 1.3);
+        var lens = Projection.perspective(fov, NARROW, true);
+        for (int step = 0; step < 10; step++) {
+            long now = 3 * TICK + step * 1_000_000_000L;
+            assertTrue(moving.follow(PLAYER, now, false, true));
+            Vec live = hook.add(new Vec(0, -.12 * Math.abs(Math.sin(step)), 0));
+            session.fishing(live);
+            var local = session.frame(now);
+            var view = moving.apply(local, session.focus(), session.take(), false, live);
+            assertNotNull(view, style.name());
+            assertEquals(1, session.take());
+            assertTrue(lens.fits(view, PLAYER, .36, 1.26, .98));
+            assertTrue(lens.fits(view, live.rotateY(heading), .16, .16, .98));
+        }
     }
 
     @Test void resizingACaptureWaitsForReleaseAndCutsOnlyOnce() {
@@ -196,6 +238,7 @@ class FishingResizeTest {
         shore.blocked = true;
         session.viewport(70, NARROW, true, .6, 1.3);
         assertNull(session.frame(4 * TICK));
+        assertEquals(2, shore.blockedAttempts);
         assertEquals(first, session.current());
         assertEquals(1, session.take());
         assertTrue(session.ended());

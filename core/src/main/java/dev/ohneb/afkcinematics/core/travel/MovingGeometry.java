@@ -150,7 +150,7 @@ public final class MovingGeometry implements Geometry {
             if (!FishingFraming.fits(view, target, hook, projection)) {
                 // A filtered origin can lag behind the angler. Try the real player's offset.
                 // Only an outgoing view under a fade can already be cropped locally.
-                if (FishingFraming.fits(pose, Vec.ZERO, bobber, projection)) {
+                if (FishingFraming.fitsLocal(pose, Vec.ZERO, bobber, projection)) {
                     point = worldTarget(pose.position());
                     view = Pose.lookingAt(point, aim);
                     if (!FishingFraming.fits(view, target, hook, projection)) return null;

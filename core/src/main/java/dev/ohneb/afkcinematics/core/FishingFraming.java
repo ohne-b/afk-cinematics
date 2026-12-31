@@ -6,7 +6,17 @@ public final class FishingFraming {
 
     // Spend the planning margin on ordinary hook drift before requesting a cut.
     public static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens) {
-        return lens.fits(pose, subject, .36, 1.26, .98) && lens.fits(pose, bobber, .16, .16, .98)
+        return fits(pose, subject, bobber, lens, 1);
+    }
+
+    // Before rotating the shot by the course, reserve both boxes' horizontal
+    // diagonals so the world-aligned body and float survive any heading.
+    public static boolean fitsLocal(Pose pose, Vec subject, Vec bobber, Projection lens) {
+        return fits(pose, subject, bobber, lens, Math.sqrt(2));
+    }
+
+    private static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens, double widthScale) {
+        return lens.fits(pose, subject, .36 * widthScale, 1.26, .98) && lens.fits(pose, bobber, .16 * widthScale, .16, .98)
             && !anglerHidesFloat(pose.position(), subject, bobber);
     }
 

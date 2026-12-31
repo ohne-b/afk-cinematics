@@ -72,7 +72,7 @@ final class FishingSearch {
         int index = attempt++;
         Shot.Type type = types.get(index / VIEWS);
         int view = index % VIEWS;
-        ShotPlanner.Plan candidate = candidate(type, view, geometry);
+        ShotPlanner.Plan candidate = checked(compose(type, view), geometry);
         if (candidate != null) {
             Pose middle = candidate.shot().sample(duration * .5);
             double score = geometry.viewQuality(middle) - history.viewPenalty(middle, false);
@@ -82,18 +82,22 @@ final class FishingSearch {
     }
 
     /** A resize or large change of cast can invalidate a shot after the last tick.
-     * Try both sides of one composition without ranking a full search on the render path. */
+     * Skip angles that cannot fit the lens before spending the two terrain probes. */
     ShotPlanner.Plan recover(Shot.Type type, Geometry geometry, Projection liveLens) {
         lens = liveLens;
         distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
-        for (int side = 0; side < 2; side++) {
-            var plan = candidate(type, side, geometry);
+        int probes = 0;
+        for (int view = 0; view < VIEWS && probes < 2; view++) {
+            Shot shot = compose(type, view);
+            if (shot == null) continue;
+            probes++;
+            var plan = checked(shot, geometry);
             if (plan != null) return plan;
         }
         return null;
     }
 
-    private ShotPlanner.Plan candidate(Shot.Type type, int index, Geometry geometry) {
+    private Shot compose(Shot.Type type, int index) {
         Vec line = bobber.subtract(subject);
         double length = Math.hypot(line.x(), line.z());
         if (length < .5 || length > 24) return null;
@@ -137,6 +141,10 @@ final class FishingSearch {
             scale *= .35;
             offset *= .35;
         }
+        return shot;
+    }
+
+    private ShotPlanner.Plan checked(Shot shot, Geometry geometry) {
         if (shot == null) return null;
         Scene scene = new Scene(bobber, shot.start(), Scene.Kind.FISHING, 0);
         Geometry environment = geometry.forScene(scene);
@@ -174,7 +182,7 @@ final class FishingSearch {
     }
 
     static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens) {
-        return FishingFraming.fits(pose, subject, bobber, lens);
+        return FishingFraming.fitsLocal(pose, subject, bobber, lens);
     }
 
     private CameraPath move(Shot.Type type, Vec center, Vec arm, int side, double turn) {
