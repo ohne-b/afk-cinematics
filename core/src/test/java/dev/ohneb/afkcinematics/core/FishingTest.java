@@ -26,6 +26,44 @@ class FishingTest {
         assertEquals(still.start(), still.end());
     }
 
+    @Test void everyPaceGetsACompleteCurveAndReducedMotionKeepsItsMidpoint() {
+        var config = new CinematicConfig();
+        for (Shot.Type type : EnumSet.of(Shot.Type.ANGLER, Shot.Type.CAST_LINE, Shot.Type.FLOAT)) {
+            config.shots = EnumSet.of(type);
+            double distance = 0;
+            for (var pace : CinematicConfig.Pace.values()) {
+                config.pace = pace;
+                config.motion = CinematicConfig.Motion.GENTLE;
+                var full = opening(config);
+                assertTrue(full.duration() >= pace.minimumSeconds && full.duration() <= pace.maximumSeconds);
+                double travel = full.start().distance(full.end());
+                assertTrue(travel > distance, type + " " + pace);
+                distance = travel;
+                Vec middle = full.sample(full.duration() / 2).position();
+                assertTrue(middle.distance(full.start().lerp(full.end(), .5)) > .005);
+                assertEquals(full.focusStart(), full.focusEnd());
+                for (int step = 1; step <= 20; step++) {
+                    Vec before = full.sample(full.duration() * (step - 1) / 20).position();
+                    Vec after = full.sample(full.duration() * step / 20).position();
+                    assertEquals(travel / 20, before.distance(after), travel / 100);
+                }
+                config.motion = CinematicConfig.Motion.REDUCED;
+                var reduced = opening(config);
+                assertEquals(full.duration(), reduced.duration());
+                assertEquals(travel * .3, reduced.start().distance(reduced.end()), travel * .01);
+                assertEquals(0, middle.distance(reduced.sample(reduced.duration() / 2).position()), 1e-8);
+                config.motion = CinematicConfig.Motion.STILL;
+                var fixed = opening(config);
+                assertEquals(fixed.start(), fixed.end());
+                assertEquals(0, middle.distance(fixed.start()), 1e-8);
+            }
+        }
+    }
+
+    private static Shot opening(CinematicConfig config) {
+        return find(new FishingSearch(PLAYER, BOBBER, config, new ShotHistory(), new Random(1)), OPEN).shot();
+    }
+
     @Test void aClearCompositionCannotHideAnObstructedBobber() {
         var config = new CinematicConfig();
         config.shots = EnumSet.of(Shot.Type.ANGLER);

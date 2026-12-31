@@ -21,7 +21,7 @@ final class FishingSearch {
     private final CinematicConfig config;
     private final List<Shot.Type> types;
     private final ShotHistory history;
-    private final int firstSide, firstView;
+    private final int firstSide, firstView, direction;
     private final double angleOffset, duration;
     private ShotPlanner.Plan best;
     private double bestScore = Double.NEGATIVE_INFINITY;
@@ -36,6 +36,7 @@ final class FishingSearch {
         firstView = random.nextInt(BANK.size());
         angleOffset = random.nextDouble(-5, 5);
         duration = random.nextDouble(config.pace.minimumSeconds, config.pace.maximumSeconds);
+        direction = random.nextBoolean() ? 1 : -1;
         types = new ArrayList<>(config.shots);
         types.removeIf(type -> !type.fishingOnly());
         if (types.isEmpty()) types.add(Shot.Type.STILL);
@@ -78,27 +79,36 @@ final class FishingSearch {
             default -> aim;
         };
         Vec arm = forward.rotateY(side * (view.angle() + angleOffset)).scale(view.radius());
-        Vec start = pivot.add(arm).add(new Vec(0, view.lift(), 0));
+        Vec center = pivot.add(new Vec(0, view.lift(), 0));
         Vec focus = aim.add(new Vec(0, .12, 0));
-        Shot shot = move(type, start, focus, forward, side);
+        Shot shot = new Shot(type, move(type, center, arm, side), focus, focus, duration);
         if (!shot.inRange(subject)) return null;
-        Scene scene = new Scene(bobber, start, Scene.Kind.FISHING, 0);
+        Scene scene = new Scene(bobber, shot.start(), Scene.Kind.FISHING, 0);
         Geometry environment = geometry.forScene(scene);
-        return environment.valid(shot, start, bobber, subject) ? new ShotPlanner.Plan(shot, scene) : null;
+        return environment.valid(shot, shot.start(), bobber, subject) ? new ShotPlanner.Plan(shot, scene) : null;
     }
 
-    private Shot move(Shot.Type type, Vec start, Vec focus, Vec forward, int side) {
-        double amount = type == Shot.Type.STILL || config.motion == CinematicConfig.Motion.STILL ? 0
-            : config.motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
-        Vec lateral = forward.rotateY(side * 90);
-        Vec drive = switch (type) {
-            case FLOAT -> lateral.scale(-1.5).add(forward.scale(.4));
-            case CAST_LINE -> lateral.scale(2.5).add(forward);
-            default -> forward.scale(3).subtract(lateral);
+    private CameraPath move(Shot.Type type, Vec center, Vec arm, int side) {
+        if (type == Shot.Type.STILL || config.motion == CinematicConfig.Motion.STILL) {
+            Vec point = center.add(arm);
+            return CameraPath.line(point, point);
+        }
+        // Each pace gets a complete arc. Limit the distance as well as the turn on wide views.
+        double degrees = Math.min(7 + .55 * duration, Math.toDegrees((.9 + .12 * duration) / arm.length()));
+        double half = direction * degrees * (config.motion == CinematicConfig.Motion.REDUCED ? .15 : .5);
+        Vec a = arm.rotateY(-side * half), b = arm.rotateY(side * half);
+        // Keep the float level, rise past the shoulder or ease in from the bank.
+        Vec drift = switch (type) {
+            case FLOAT -> arm.scale(.15);
+            case CAST_LINE -> new Vec(0, 1.15, 0);
+            default -> arm.scale(-.3);
         };
-        Vec end = start.add(drive.scale(amount));
-        return new Shot(type, start, start.lerp(end, .5), end, focus, focus,
-            CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(duration);
+        Vec shift = drift.scale(Math.sin(Math.toRadians(half)));
+        Vec start = center.add(a).subtract(shift), end = center.add(b).add(shift);
+        // Cubic circle approximation with matching tangents at each end.
+        double tangent = 4.0 / 3 * Math.tan(Math.toRadians(half) / 2);
+        return new CameraPath(start, start.add(a.rotateY(side * 90).scale(tangent)),
+            end.subtract(b.rotateY(side * 90).scale(tangent)), end);
     }
 
     // Favor the near end of the cast to compensate for perspective. Live hook updates
