@@ -113,22 +113,30 @@ public final class CinematicSession {
         // A resize can invalidate the old angle on the very frame that Next is
         // ready. Test the live destination before spending a cut on the old view.
         boolean due = cutDue(time, fading);
-        if (due && (!fading || fade.prepare(time))) {
-            // A wildlife view can have one ordinary backup. Check both against the world as it is now.
-            while (pending.ready()) {
-                var plan = pending.takePrepared();
-                // WildlifeShot validates a drift against the live aim. The prepared aim may already crop it.
-                boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
-                if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
-                if (commit(plan, time, fading)) return current;
-                if (plan.scene().animal() != null) continue;
-                if (shot == null || !adaptiveTravel()) return end();
-                deferTravel(time);
-                break;
-            }
-            fade.cancel(time);
+        if (due && (!fading || fade.prepare(time))) return cutToPrepared(time, fading);
+        return renderCurrent(time, fading, due);
+    }
+
+    private Pose cutToPrepared(long time, boolean fading) {
+        // A wildlife view can have one ordinary backup. Check both against the live world.
+        while (pending.ready()) {
+            var plan = pending.takePrepared();
+            // WildlifeShot checks the live aim. The prepared aim may already crop the animal.
+            boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
+            if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
+            if (commit(plan, time, fading)) return current;
+            if (plan.scene().animal() != null) continue;
+            if (shot == null || !adaptiveTravel()) return end();
+            deferTravel(time);
+            break;
         }
-        if (scene != null && scene.kind() == Scene.Kind.PLAYER && viewport != null && !viewport.equals(framedFor)) {
+        fade.cancel(time);
+        return renderCurrent(time, fading, false);
+    }
+
+    private Pose renderCurrent(long time, boolean fading, boolean waitingForCover) {
+        if (shot == null) return null;
+        if (scene.kind() == Scene.Kind.PLAYER && viewport != null && !viewport.equals(framedFor)) {
             Shot adjusted = viewport.fitDistance(shot, subject);
             if (adjusted == null) return end();
             if (adjusted != shot) {
@@ -148,8 +156,8 @@ public final class CinematicSession {
                 return correctView(shot, time, fading);
             }
         }
-        if (!due) fade.cancel(time);
-        return shot == null ? null : continueShot(time, fishingPose);
+        if (!waitingForCover) fade.cancel(time);
+        return continueShot(time, fishingPose);
     }
 
     private Pose correctView(Shot adjusted, long time, boolean fading) {
