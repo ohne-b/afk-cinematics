@@ -45,12 +45,12 @@ if (minecraftVersion == "26.2" || minecraftVersion == "26.3") {
     }
     stonecutter.tasks.configureSource(sourceSets["gametest"])
     loom.runs.named("clientGameTest") {
-        vmArg("-Dafkcinematics.test.artifacts=${rootProject.file("artifacts/gametest-${project.name}").absolutePath}")
-        providers.gradleProperty("naturalSeconds").orNull?.let { vmArg("-Dafkcinematics.test.naturalSeconds=$it") }
-        providers.gradleProperty("cinematicCapture").orNull?.let { vmArg("-Dafkcinematics.test.capture=$it") }
-        providers.gradleProperty("cinematicScene").orNull?.let { vmArg("-Dafkcinematics.test.scene=$it") }
-        providers.gradleProperty("cinematicShots").orNull?.let { vmArg("-Dafkcinematics.test.shots=$it") }
-        vmArg("-Dfabric.client.gametest.disableNetworkSynchronizer=true")
+        systemProperties.put("afkcinematics.test.artifacts", rootProject.file("artifacts/gametest-${project.name}").absolutePath)
+        providers.gradleProperty("naturalSeconds").orNull?.let { systemProperties.put("afkcinematics.test.naturalSeconds", it) }
+        providers.gradleProperty("cinematicCapture").orNull?.let { systemProperties.put("afkcinematics.test.capture", it) }
+        providers.gradleProperty("cinematicScene").orNull?.let { systemProperties.put("afkcinematics.test.scene", it) }
+        providers.gradleProperty("cinematicShots").orNull?.let { systemProperties.put("afkcinematics.test.shots", it) }
+        systemProperties.put("fabric.client.gametest.disableNetworkSynchronizer", "true")
     }
 }
 
@@ -63,10 +63,10 @@ if (providers.gradleProperty("smokeTest").isPresent) {
         register("ohneb_afk_cinematics_smoke") { sourceSet(sourceSets["smoke"]) }
     }
     loom.runs.named("client") {
-        runDir("build/run/smoke")
-        source(sourceSets["smoke"])
-        vmArg("-Dafkcinematics.smoke.result=${rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath}")
-        providers.gradleProperty("sceneWorld").orNull?.let { vmArg("-Dafkcinematics.smoke.world=$it") }
+        runDirectory.set(layout.buildDirectory.dir("run/smoke"))
+        sourceSet.set("smoke")
+        systemProperties.put("afkcinematics.smoke.result", rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath)
+        providers.gradleProperty("sceneWorld").orNull?.let { systemProperties.put("afkcinematics.smoke.world", it) }
     }
 }
 
