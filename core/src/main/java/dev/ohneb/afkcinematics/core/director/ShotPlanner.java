@@ -130,15 +130,8 @@ final class ShotPlanner {
     private Plan wildlife(Geometry geometry) {
         Scene animal = geometry.wildlife(anchor, sceneryBearing, history.lastSpecies(), animalProbe++);
         if (animal == null || !animal.near(anchor) || !geometry.available(animal, animal.vantage())) return null;
-        Vec start = animal.vantage();
-        Vec offset = start.subtract(animal.focus());
-        boolean still = config.motion == CinematicConfig.Motion.STILL || !config.shots.contains(Shot.Type.DRIFT);
-        double drift = config.motion == CinematicConfig.Motion.REDUCED ? .25 : .8;
-        Vec end = still ? start : start.add(new Vec(-offset.z(), 0, offset.x()).scale(drift / Math.max(1, offset.length())));
-        double seconds = config.pace.minimumSeconds + random.nextDouble() * (config.pace.maximumSeconds - config.pace.minimumSeconds);
-        Shot shot = new Shot(still ? Shot.Type.STILL : Shot.Type.DRIFT, start, start.lerp(end, .5), end,
-            animal.focus(), animal.focus(), CinematicConfig.Pace.LONG.maximumSeconds).cutAfter(seconds);
-        if (!Scene.inRange(end, anchor) || !geometry.forScene(animal).valid(shot, start)) return null;
+        Shot shot = WildlifeShot.compose(animal, config, random);
+        if (!shot.inRange(anchor) || !geometry.forScene(animal).valid(shot, shot.start())) return null;
         animalProbe = WILDLIFE_PROBES;
         return new Plan(shot, animal);
     }
