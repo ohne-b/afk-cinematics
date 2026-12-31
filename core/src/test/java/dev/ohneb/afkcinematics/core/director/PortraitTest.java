@@ -89,6 +89,28 @@ class PortraitTest {
         assertTrue(plan.shot().end().z() < SUBJECT.z());
     }
 
+    @Test void portraitOnlySequencesVaryTheActualCloseAngleAcrossCuts() {
+        var config = portrait();
+        var viewport = new PlayerFraming(Projection.perspective(70, 16.0 / 9, true), .36, 1.26);
+        for (var pace : CinematicConfig.Pace.values()) {
+            config.pace = pace;
+            var history = new ShotHistory();
+            var random = new Random(2);
+            Shot previous = null;
+            for (int take = 0; take < 24; take++) {
+                var plan = new ShotPlanner(SUBJECT, ENTRY, 0, config, history, random).next(OPEN);
+                var shot = viewport.compose(plan.shot(), SUBJECT, 0);
+                assertTrue(shot.start().z() > SUBJECT.z());
+                if (previous != null) {
+                    assertTrue(shot.start().distance(previous.start()) > 1, pace + " repeated opening on " + take);
+                    assertTrue(shot.start().distance(previous.end()) > 1, pace + " jumped back on " + take);
+                }
+                history.add(plan.scene(), shot);
+                previous = shot;
+            }
+        }
+    }
+
     @Test void aNewObstructionAtTheFeetInvalidatesPreparedLiveAndHeldViews() {
         Vec shins = SUBJECT.add(new Vec(0, -.9, 0));
         for (int stage = 0; stage <= 2; stage++) {

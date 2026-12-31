@@ -47,10 +47,6 @@ final class CameraMove {
 
     private Vec opening(Vec offset) {
         return switch (type) {
-            case PORTRAIT -> {
-                double scale = 1.18 * minRadius / Math.hypot(offset.x(), offset.z());
-                yield new Vec(offset.x() * scale, .26, offset.z() * scale);
-            }
             case PULL_AWAY -> new Vec(offset.x() * .52, offset.y(), offset.z() * .52);
             case LOW_PASS -> new Vec(offset.x(), scenery ? .25 : -.6, offset.z());
             case DESCENDING_PASS, FLYOVER -> water ? offset

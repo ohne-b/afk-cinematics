@@ -29,7 +29,12 @@ final class ShotHistory {
         // A repeat starts a new round. Moves skipped by terrain keep their priority.
         if (lastRound.getOrDefault(shot.type(), -1) == round) round++;
         lastRound.put(shot.type(), round);
-        takes.add(new Take(scene, shot.type(), shot.sample(0), shot.sample(shot.duration())));
+        // Player searches compare bearings to the subject. Look room can change the
+        // rendered yaw by several degrees without changing the camera angle at all.
+        boolean player = scene.kind() == Scene.Kind.PLAYER;
+        Pose first = player ? Pose.lookingAt(shot.start(), scene.focus()) : shot.sample(0);
+        Pose last = player ? Pose.lookingAt(shot.end(), scene.focus()) : shot.sample(shot.duration());
+        takes.add(new Take(scene, shot.type(), first, last));
         if (takes.size() > RECENT_VIEWS) takes.removeFirst();
     }
 

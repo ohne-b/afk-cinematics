@@ -15,21 +15,23 @@ import java.util.List;
 import java.util.Random;
 
 /** Try each eligible move at a viewpoint before moving on to another angle. */
-public final class ShotSearch {
+final class ShotSearch {
     private static final double[] SCENERY_ANGLES = {0, 30, -30, 60, -60, 90, -90, 135, -135, 180};
     private static final List<Double> PLAYER_ANGLES = List.of(25.0, -25.0, 65.0, -65.0, 115.0, -115.0, 155.0, -155.0);
     private static final List<Double> PLAYER_DISTANCES = List.of(7.0, 10.0, 14.0);
+    private static final List<Double> PORTRAIT_ANGLES = List.of(15.0, -15.0, 32.0, -32.0, 49.0, -49.0, 66.0, -66.0);
 
     private final Scene scene;
     private final Vec facing;
     private final CinematicConfig config;
     private final List<Shot.Type> types;
     private final List<Vec> offsets = new ArrayList<>();
+    private final List<Vec> portraits = new ArrayList<>();
     private final Random random;
     private final double distanceScale, minimumDistance;
     private int attempt;
 
-    public ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
+    ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
         this(scene, bearing, config, last, random, 70);
     }
 
@@ -57,6 +59,14 @@ public final class ShotSearch {
         types = stylesFor(scene, config);
         Collections.shuffle(types, random);
         if (types.size() > 1 && types.remove(last)) types.add(last);
+        if (types.contains(Shot.Type.PORTRAIT)) {
+            // Rank the real close positions. Reflecting distant views after ranking can
+            // turn two apparently different angles into exactly the same portrait.
+            Vec arm = new Vec(0, .26, 1.18 * minimumDistance / distanceScale);
+            for (double angle : PORTRAIT_ANGLES) portraits.add(arm.rotateY(bearing + angle));
+            Collections.shuffle(portraits, random);
+            for (double angle : PORTRAIT_ANGLES) portraits.add(arm.rotateY(bearing + angle + 180));
+        }
     }
 
     static List<Shot.Type> stylesFor(Scene scene, CinematicConfig config) {
@@ -70,7 +80,7 @@ public final class ShotSearch {
         return styles;
     }
 
-    public boolean exhausted() { return attempt >= offsets.size() * types.size(); }
+    boolean exhausted() { return attempt >= offsets.size() * types.size(); }
 
     void prioritize(ShotHistory history) {
         history.prioritize(types);
@@ -86,7 +96,15 @@ public final class ShotSearch {
         if (history.empty()) {
             wide.sort(Comparator.comparingLong((Vec offset) -> Math.round(offset.length()))
                 .thenComparing(offset -> offset.dot(facing) < 0));
-        } else varyAngles(wide, history);
+        } else {
+            varyAngles(wide, history);
+            if (!portraits.isEmpty()) {
+                var byAngle = Comparator.comparingDouble((Vec offset) -> penalty(offset, history));
+                int front = PORTRAIT_ANGLES.size();
+                portraits.subList(0, front).sort(byAngle);
+                portraits.subList(front, portraits.size()).sort(byAngle);
+            }
+        }
     }
 
     private void varyAngles(List<Vec> views, ShotHistory history) {
@@ -104,19 +122,14 @@ public final class ShotSearch {
     }
 
     /** Each call validates at most one candidate, keeping terrain work spread over client ticks. */
-    public Shot next(Geometry geometry) {
+    Shot next(Geometry geometry) {
         if (exhausted()) return null;
         int index = attempt++;
         Shot.Type type = types.get(index % types.size());
-        Vec offset = offsets.get(index / types.size());
-        double near = Math.max(5.5, minimumDistance);
-        if (type == Shot.Type.PORTRAIT) {
-            // Try the face first, while keeping rear angles available in tight spaces.
-            double behind = offset.dot(facing);
-            if (index / types.size() < PLAYER_ANGLES.size() && behind < 0)
-                offset = offset.subtract(facing.scale(2 * behind));
-            near = minimumDistance / distanceScale;
-        }
+        int view = index / types.size();
+        boolean portrait = type == Shot.Type.PORTRAIT;
+        Vec offset = portrait ? portraits.get(view % portraits.size()) : offsets.get(view);
+        double near = portrait ? minimumDistance / distanceScale : Math.max(5.5, minimumDistance);
         Shot candidate = CameraMove.compose(scene, type, offset, near, config, random);
         if (candidate == null) return null;
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);
