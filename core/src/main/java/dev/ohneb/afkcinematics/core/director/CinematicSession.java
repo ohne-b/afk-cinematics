@@ -132,7 +132,7 @@ public final class CinematicSession {
             if (adjusted == null) return end();
             if (adjusted != shot) {
                 if (fading && !fade.prepare(time)) return continueShot(time, null);
-                return commit(new ShotPlanner.Plan(adjusted, scene), time, fading) ? current : end();
+                return correctView(adjusted, time, fading);
             }
             framed = validation.destination(shot, scene, viewport, fishingTarget);
             if (framed == null) return end();
@@ -144,11 +144,22 @@ public final class CinematicSession {
             fishingPose = framed.sample((time - shotStarted) / 1e9);
             if (!FishingFraming.fitsLocal(fishingPose, subject, fishingTarget, fishingLens())) {
                 if (fading && !fade.prepare(time)) return continueShot(time, fishingPose);
-                return recoverFishing(shot.type(), time, fading) ? current : end();
+                return correctView(shot, time, fading);
             }
         }
         if (!due) fade.cancel(time);
         return shot == null ? null : continueShot(time, fishingPose);
+    }
+
+    private Pose correctView(Shot adjusted, long time, boolean fading) {
+        // A correction between ticks can arrive before Next has a plan to commit.
+        boolean requestedNext = advance == Advance.NEXT;
+        boolean corrected = fishingView()
+            ? recoverFishing(adjusted.type(), time, fading)
+            : commit(new ShotPlanner.Plan(adjusted, scene), time, fading);
+        if (!corrected) return end();
+        if (requestedNext) nextShot();
+        return current;
     }
 
     private boolean cutDue(long time, boolean fading) {

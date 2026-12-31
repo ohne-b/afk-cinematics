@@ -59,6 +59,37 @@ class FishingResizeTest {
         assertTrue(lens.fits(pose, bobber, .12, .15, .98), "Float cropped");
     }
 
+    private static CinematicSession twoAngles(Geometry world, CinematicConfig.Transition transition) {
+        var moving = new MovingGeometry(world, PLAYER, 0);
+        moving.framing(Scene.Kind.FISHING, true);
+        moving.course(0);
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ANGLER, Shot.Type.CAST_LINE);
+        config.transition = transition;
+        config.letterbox = true;
+        var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0, config, moving,
+            new Random(2), Scene.Kind.FISHING, FLOAT);
+        session.viewport(70, WIDE, true, .6, 1.3);
+        for (int tick = 0; tick <= 2; tick++) {
+            session.tick(tick * TICK);
+            session.frame(tick * TICK);
+        }
+        assertEquals(Shot.Type.ANGLER, session.type());
+        return session;
+    }
+
+    @Test void anImmediateResizeBetweenTicksDoesNotConsumeNext() {
+        var session = twoAngles(shore, CinematicConfig.Transition.CUT);
+        session.nextShot();
+        session.viewport(70, NARROW, true, .6, 1.3);
+        assertFramed(session.frame(2 * TICK + 1), NARROW, FLOAT);
+        for (int tick = 3; tick < 15; tick++) {
+            session.tick(tick * TICK);
+            assertFramed(session.frame(tick * TICK), NARROW, FLOAT);
+        }
+        assertEquals(Shot.Type.CAST_LINE, session.type());
+    }
+
     @Test void aDueNextShotTakesPrecedenceOverRepairingTheOutgoingView() {
         for (var transition : CinematicConfig.Transition.values()) {
             var bank = new Shore() {
@@ -66,23 +97,13 @@ class FishingResizeTest {
                     return Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < 8;
                 }
             };
-            var moving = new MovingGeometry(bank, PLAYER, 0);
-            moving.framing(Scene.Kind.FISHING, true);
-            moving.course(0);
-            var config = new CinematicConfig();
-            config.shots = EnumSet.of(Shot.Type.ANGLER, Shot.Type.CAST_LINE);
-            config.transition = transition;
-            config.letterbox = true;
-            var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0, config, moving,
-                new Random(2), Scene.Kind.FISHING, FLOAT);
-            session.viewport(70, WIDE, true, .6, 1.3);
-            for (int tick = 0; tick <= 5; tick++) {
+            var session = twoAngles(bank, transition);
+            session.nextShot();
+            for (int tick = 3; tick <= 5; tick++) {
                 long time = tick * TICK;
-                if (tick == 3) session.nextShot();
                 session.tick(time);
                 if (tick == 5) session.viewport(70, NARROW, true, .6, 1.3);
                 session.frame(time);
-                if (tick == 2) assertEquals(Shot.Type.ANGLER, session.type());
             }
             if (transition == CinematicConfig.Transition.FADE) {
                 for (int tick = 6; tick <= 11; tick++) {
