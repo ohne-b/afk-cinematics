@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.CinematicMusic;
+import dev.ohneb.afkcinematics.client.MappedInput;
 import dev.ohneb.afkcinematics.client.RenderScope;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,7 +21,7 @@ import java.util.concurrent.CompletableFuture;
 public abstract class MinecraftMixin {
     @WrapMethod(method = "handleKeybinds")
     private void afkCinematics$realOptions(Operation<Void> original) {
-        CinematicInput.dispatchMappedWake();
+        MappedInput.dispatchWake();
         RenderScope.input(() -> original.call());
     }
 

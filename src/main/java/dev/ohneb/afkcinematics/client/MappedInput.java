@@ -1,0 +1,131 @@
+package dev.ohneb.afkcinematics.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import static dev.ohneb.afkcinematics.client.AfkCinematics.manualControl;
+import static dev.ohneb.afkcinematics.client.AfkCinematics.ownsCamera;
+import static dev.ohneb.afkcinematics.client.AfkCinematics.stop;
+import static dev.ohneb.afkcinematics.client.CinematicInput.allowActivityUse;
+import static dev.ohneb.afkcinematics.client.CinematicInput.chatting;
+import static dev.ohneb.afkcinematics.client.CinematicInput.inRetainedChat;
+import static dev.ohneb.afkcinematics.client.CinematicInput.mappedWake;
+import static dev.ohneb.afkcinematics.client.CinematicInput.matches;
+import static dev.ohneb.afkcinematics.client.CinematicInput.suppressed;
+
+/** Controllers can press a key, change one binding directly or enqueue a click.
+ * Only the source of a held action can release it, including across world changes. */
+public final class MappedInput {
+    private static final Set<InputConstants.Key> HELD_KEYS = new HashSet<>();
+    private static final Map<KeyMapping, InputConstants.Key> HELD_BINDINGS = new HashMap<>();
+    private static int restoring;
+    private static boolean queuedWake;
+
+    private MappedInput() { }
+
+    static boolean busy() { return !HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty(); }
+    static void cancelWake() { queuedWake = false; }
+
+    static void hold(KeyMapping binding, InputConstants.Key key) {
+        HELD_BINDINGS.put(binding, key);
+    }
+
+    public static void restoreBindings(Runnable action) {
+        restoring++;
+        try { action.run(); }
+        finally { restoring--; }
+    }
+
+    // KeyMapping.set broadcasts to every binding. A direct setDown belongs to one binding,
+    // even if it shares a key with another action or is rebound before its release.
+    static boolean held(InputConstants.Key key) {
+        if (HELD_KEYS.contains(key)) return true;
+        if (HELD_BINDINGS.isEmpty()) return false;
+        for (var hold : HELD_BINDINGS.entrySet())
+            if (hold.getValue().equals(key) || matches(hold.getKey(), key)) return true;
+        return false;
+    }
+
+    private static boolean trustedRelease(boolean down) {
+        return !down && restoring == 0 && Minecraft.getInstance().isWindowActive();
+    }
+
+    private static boolean claimMappedPress(InputConstants.Key key) {
+        return restoring == 0 && (inRetainedChat() || mappedWake(key));
+    }
+
+    public static boolean blockKey(InputConstants.Key key, boolean down) {
+        if (HELD_KEYS.contains(key)) {
+            if (trustedRelease(down)) HELD_KEYS.remove(key);
+            return true;
+        }
+        if (!down) return false;
+        if (held(key)) return true;
+        if (suppressed(key) || !claimMappedPress(key)) return false;
+        HELD_KEYS.add(key);
+        clearBindings(key);
+        if (!inRetainedChat()) stop();
+        return true;
+    }
+
+    public static boolean blockBinding(KeyMapping binding, boolean down) {
+        var access = (KeyMappingAccess)binding;
+        var key = access.afkCinematics$key();
+        if (HELD_BINDINGS.containsKey(binding)) {
+            if (trustedRelease(down)) HELD_BINDINGS.remove(binding);
+        } else if (!held(key) && !suppressed(key)) {
+            if (!down || !claimMappedPress(key)) return false;
+            hold(binding, key);
+            clearBindings(key);
+            if (!inRetainedChat()) stop();
+        }
+        clearBinding(access);
+        return true;
+    }
+
+    public static boolean blockClick(InputConstants.Key key) {
+        if (suppressed(key) || held(key) || inRetainedChat()) return true;
+        if (!mappedWake(key)) return false;
+        // Cancel before vanilla fans a click out to all shared bindings. Wake once per dispatch
+        // so repeated clicks in this burst cannot escape, even if another event ends the view.
+        if (!chatting()) queuedWake = true;
+        return true;
+    }
+
+    public static void dispatchWake() {
+        if (!ownsCamera() || manualControl()) return;
+        // Keep a dispatch guard for integrations which modify the click counts directly.
+        var options = Minecraft.getInstance().options;
+        boolean wake = queuedWake;
+        queuedWake = false;
+        wake |= discardClicks(options.keyDrop);
+        wake |= discardClicks(options.keyAttack);
+        if (wake || !allowActivityUse()) wake |= discardClicks(options.keyUse);
+        if (wake && !chatting()) stop();
+    }
+
+    private static boolean discardClicks(KeyMapping binding) {
+        if (!binding.consumeClick()) return false;
+        ((KeyMappingAccess)binding).afkCinematics$clicks(0);
+        return true;
+    }
+
+    static void clearBindings(InputConstants.Key key) {
+        for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
+            if (matches(binding, key)) clearBinding((KeyMappingAccess)binding);
+        }
+    }
+
+    static void clearBinding(KeyMappingAccess binding) {
+        // A toggle may ignore setDown(false). Clearing owned state is not a controller release.
+        binding.afkCinematics$down(false);
+        binding.afkCinematics$clicks(0);
+    }
+}

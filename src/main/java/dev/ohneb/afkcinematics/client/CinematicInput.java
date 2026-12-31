@@ -17,21 +17,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.HitResult;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-
 import static dev.ohneb.afkcinematics.client.AfkCinematics.*;
+import static dev.ohneb.afkcinematics.client.MappedInput.clearBinding;
+import static dev.ohneb.afkcinematics.client.MappedInput.clearBindings;
 
 /** Physical key ownership outlives a cinematic, a screen, and even a world change. */
 public final class CinematicInput {
     private static final InputState INPUT = new InputState();
-    private static final Set<InputConstants.Key> HELD_KEYS = new HashSet<>();
-    private static final Map<KeyMapping, InputConstants.Key> HELD_BINDINGS = new HashMap<>();
-    private static int restoring;
     private static InputConstants.Key fishingUse;
-    private static boolean queuedWake;
     private static ActiveCinematic pendingChat;
     private static Screen retainedChat;
     private static boolean commandChat;
@@ -45,7 +38,7 @@ public final class CinematicInput {
 
     static void stopped() {
         pendingChat = null;
-        queuedWake = false;
+        MappedInput.cancelWake();
         cancelFishingUse();
     }
 
@@ -66,7 +59,7 @@ public final class CinematicInput {
 
     static boolean busy(LocalPlayer player) {
         // A held controller action prevents idle entry. Chat can consume it during an existing view.
-        if (!ownsCamera() && (!HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty())) return true;
+        if (!ownsCamera() && MappedInput.busy()) return true;
         if (fishingUse == null ? INPUT.held() : INPUT.heldExcept(token(fishingUse))) return true;
         var options = Minecraft.getInstance().options;
         return movementInput(player) || options.keyUp.isDown() || options.keyDown.isDown()
@@ -94,6 +87,7 @@ public final class CinematicInput {
         if (screen instanceof InBedChatScreen) return bedScreen(screen);
         return !sleeping() && screen instanceof ChatScreen && canChat();
     }
+
     public static boolean chatting() { return allowsChat(screen()); }
 
     private static boolean toggleEnabled(KeyMapping binding) {
@@ -117,14 +111,14 @@ public final class CinematicInput {
         for (var binding : Minecraft.getInstance().options.keyMappings) {
             if (!binding.isDown() || binding.isUnbound() || toggleEnabled(binding)) continue;
             var key = ((KeyMappingAccess)binding).afkCinematics$key();
-            if (!suppressed(key)) HELD_BINDINGS.put(binding, key);
+            if (!suppressed(key)) MappedInput.hold(binding, key);
         }
         // Quarantine every shared mapping before vanilla restores physical key states.
         // The consumed keys are now known, so a single pass covers all their bindings.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
             var access = (KeyMappingAccess)binding;
             var key = access.afkCinematics$key();
-            if (INPUT.consumed(token(key)) || mappedHold(key)) clearBinding(access);
+            if (INPUT.consumed(token(key)) || MappedInput.held(key)) clearBinding(access);
         }
     }
 
@@ -148,7 +142,7 @@ public final class CinematicInput {
         }
         if (INPUT.release(token)) clearBindings(key);
         // Vanilla would forward this physical release to KeyMapping.set(key, false).
-        return mappedHold(key);
+        return MappedInput.held(key);
     }
 
     public static boolean handle(InputConstants.Key key, int action, boolean screenshot) {
@@ -169,7 +163,7 @@ public final class CinematicInput {
     }
 
     // The view can end while this chat stays open. Its typed keys still belong to the screen.
-    private static boolean inRetainedChat() { return retainedChat != null && screen() == retainedChat; }
+    static boolean inRetainedChat() { return retainedChat != null && screen() == retainedChat; }
 
     private static boolean chatInput(InputConstants.Key key, int action, boolean screenshot) {
         recordInput();
@@ -216,7 +210,7 @@ public final class CinematicInput {
 
     private static boolean gameplayInput(InputConstants.Key key) {
         boolean fishing = fishingUse(key);
-        boolean suppressed = INPUT.press(token(key), mappedHold(key) || !fishing && wakesCamera(key));
+        boolean suppressed = INPUT.press(token(key), MappedInput.held(key) || !fishing && wakesCamera(key));
         if (fishing && !suppressed) {
             fishingUse = key;
             recordInput();
@@ -271,18 +265,6 @@ public final class CinematicInput {
         return actor == Minecraft.getInstance().player && allowActivityUse() && (manualControl() || actor.getItemInHand(hand).is(Items.FISHING_ROD));
     }
 
-    private static void clearBindings(InputConstants.Key key) {
-        for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
-            if (matches(binding, key)) clearBinding((KeyMappingAccess)binding);
-        }
-    }
-
-    private static void clearBinding(KeyMappingAccess binding) {
-        // A toggle may ignore setDown(false). Clearing owned state is not a controller release.
-        binding.afkCinematics$down(false);
-        binding.afkCinematics$clicks(0);
-    }
-
     public static void blockInput(InputConstants.Key key) {
         if (chatting()) INPUT.consume(token(key));
         else INPUT.press(token(key), true);
@@ -290,90 +272,14 @@ public final class CinematicInput {
         if (!chatting() && !manualControl()) stop();
     }
 
-    public static void restoreBindings(Runnable action) {
-        restoring++;
-        try { action.run(); }
-        finally { restoring--; }
-    }
-
-    // KeyMapping.set broadcasts to every binding. A direct setDown belongs to one binding,
-    // even if it shares a key with another action or is rebound before its release.
-    private static boolean mappedHold(InputConstants.Key key) {
-        if (HELD_KEYS.contains(key)) return true;
-        if (HELD_BINDINGS.isEmpty()) return false;
-        for (var hold : HELD_BINDINGS.entrySet())
-            if (hold.getValue().equals(key) || matches(hold.getKey(), key)) return true;
-        return false;
-    }
-
-    private static boolean trustedRelease(boolean down) {
-        return !down && restoring == 0 && Minecraft.getInstance().isWindowActive();
-    }
-
-    private static boolean claimMappedPress(InputConstants.Key key) {
-        return restoring == 0 && (inRetainedChat() || wakesCamera(key) && !fishingUse(key));
-    }
-
-    public static boolean blockMappedKey(InputConstants.Key key, boolean down) {
-        if (HELD_KEYS.contains(key)) {
-            if (trustedRelease(down)) HELD_KEYS.remove(key);
-            return true;
-        }
-        if (!down) return false;
-        if (mappedHold(key)) return true;
-        if (suppressed(key) || !claimMappedPress(key)) return false;
-        HELD_KEYS.add(key);
-        clearBindings(key);
-        if (!inRetainedChat()) stop();
-        return true;
-    }
-
-    public static boolean blockMappedBinding(KeyMapping binding, boolean down) {
-        var access = (KeyMappingAccess)binding;
-        var key = access.afkCinematics$key();
-        if (HELD_BINDINGS.containsKey(binding)) {
-            if (trustedRelease(down)) HELD_BINDINGS.remove(binding);
-        } else if (!mappedHold(key) && !suppressed(key)) {
-            if (!down || !claimMappedPress(key)) return false;
-            HELD_BINDINGS.put(binding, key);
-            clearBindings(key);
-            if (!inRetainedChat()) stop();
-        }
-        clearBinding(access);
-        return true;
-    }
-
-    public static boolean blockMappedClick(InputConstants.Key key) {
-        if (suppressed(key) || mappedHold(key) || inRetainedChat()) return true;
-        if (!wakesCamera(key) || fishingUse(key)) return false;
-        // Cancel before vanilla fans a click out to all shared bindings. Wake once per dispatch
-        // so repeated clicks in this burst cannot escape, even if another event ends the view.
-        if (!chatting()) queuedWake = true;
-        return true;
-    }
-
-    public static void dispatchMappedWake() {
-        if (!ownsCamera() || manualControl()) return;
-        // Keep a dispatch guard for integrations which modify the click counts directly.
-        var options = Minecraft.getInstance().options;
-        boolean wake = queuedWake;
-        queuedWake = false;
-        wake |= discardClicks(options.keyDrop);
-        wake |= discardClicks(options.keyAttack);
-        if (wake || !allowActivityUse()) wake |= discardClicks(options.keyUse);
-        if (wake && !chatting()) stop();
-    }
-
-    private static boolean discardClicks(KeyMapping binding) {
-        if (!binding.consumeClick()) return false;
-        ((KeyMappingAccess)binding).afkCinematics$clicks(0);
-        return true;
+    static boolean mappedWake(InputConstants.Key key) {
+        return wakesCamera(key) && !fishingUse(key);
     }
 
     public static void blockAction(KeyMapping binding) {
         var key = ((KeyMappingAccess)binding).afkCinematics$key();
         if (INPUT.held(token(key))) INPUT.suppress(token(key));
-        else if (binding.isDown() && !toggleEnabled(binding)) HELD_BINDINGS.put(binding, key);
+        else if (binding.isDown() && !toggleEnabled(binding)) MappedInput.hold(binding, key);
         clearBindings(key);
         if (!chatting() && !manualControl()) stop();
     }
