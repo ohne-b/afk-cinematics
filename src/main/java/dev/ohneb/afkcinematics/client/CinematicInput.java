@@ -113,10 +113,11 @@ public final class CinematicInput {
             if (binding.isDown() && !binding.isUnbound() && !toggleEnabled(binding))
                 INPUT.consume(token(((KeyMappingAccess)binding).afkCinematics$key()));
         }
-        // Vanilla's screen close restores physical key states; quarantine them before that can happen.
+        // Quarantine every shared mapping before vanilla restores physical key states.
+        // The consumed keys are now known, so a single pass covers all their bindings.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
-            InputConstants.Key key = ((KeyMappingAccess)binding).afkCinematics$key();
-            if (INPUT.consumed(token(key))) clearBindings(key);
+            var access = (KeyMappingAccess)binding;
+            if (INPUT.consumed(token(access.afkCinematics$key()))) clearBinding(access);
         }
     }
 
@@ -262,14 +263,15 @@ public final class CinematicInput {
     }
 
     private static void clearBindings(InputConstants.Key key) {
-        // A toggle may ignore setDown(false). Clearing owned state is not a controller release.
         for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
-            if (matches(binding, key)) {
-                var access = (KeyMappingAccess)binding;
-                access.afkCinematics$down(false);
-                access.afkCinematics$clicks(0);
-            }
+            if (matches(binding, key)) clearBinding((KeyMappingAccess)binding);
         }
+    }
+
+    private static void clearBinding(KeyMappingAccess binding) {
+        // A toggle may ignore setDown(false). Clearing owned state is not a controller release.
+        binding.afkCinematics$down(false);
+        binding.afkCinematics$clicks(0);
     }
 
     public static void blockInput(InputConstants.Key key) {
