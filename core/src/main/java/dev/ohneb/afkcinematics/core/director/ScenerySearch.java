@@ -9,6 +9,7 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Random;
 
@@ -19,13 +20,16 @@ final class ScenerySearch {
     private static final int CLEAR_MOVES = 3;
     static final int STEPS = Scene.PROBES + VIEWPOINTS * ATTEMPTS;
 
+    private record Candidate(Scene scene, double score) { }
+
     private final Vec anchor;
     private final Pose original;
     private final double bearing;
     private final CinematicConfig config;
     private final ShotHistory history;
     private final Random random;
-    private final List<Scene> candidates = new ArrayList<>();
+    private final List<Candidate> candidates = new ArrayList<>();
+    private final EnumMap<Scene.Kind, Boolean> supported = new EnumMap<>(Scene.Kind.class);
     private int probe, index, attempts, clear;
     private ShotSearch moves;
     private ShotPlanner.Plan best;
@@ -46,12 +50,12 @@ final class ScenerySearch {
         if (probe < Scene.PROBES) {
             Scene scene = geometry.scenery(anchor, original, bearing, probe++);
             if (scene != null && (!dryOnly || scene.kind() != Scene.Kind.WATER)) consider(scene);
-            if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(history::sceneScore).reversed());
+            if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(Candidate::score).reversed());
             return null;
         }
         if (exhausted()) return null;
 
-        Scene scene = candidates.get(index);
+        Scene scene = candidates.get(index).scene();
         if (moves == null) {
             moves = new ShotSearch(scene, bearing, config, history.lastType(), random);
             moves.prioritize(history);
@@ -94,14 +98,19 @@ final class ScenerySearch {
     }
 
     private void consider(Scene scene) {
-        if (!scene.scenery() || !scene.near(anchor) || ShotSearch.stylesFor(scene, config).isEmpty()) return;
+        if (!scene.scenery() || !scene.near(anchor)) return;
+        if (!supported.computeIfAbsent(scene.kind(), kind -> !ShotSearch.stylesFor(scene, config).isEmpty())) return;
+        // History cannot change during this search. Spread scoring over probe ticks
+        // instead of comparing every view to every recent take again during sorting.
+        var candidate = new Candidate(scene, history.sceneScore(scene));
         for (int i = 0; i < candidates.size(); i++) {
-            Scene other = candidates.get(i);
+            Candidate existing = candidates.get(i);
+            Scene other = existing.scene();
             if (other.focus().distance(scene.focus()) < 3 && other.vantage().distance(scene.vantage()) < 3) {
-                if (history.sceneScore(scene) > history.sceneScore(other)) candidates.set(i, scene);
+                if (candidate.score() > existing.score()) candidates.set(i, candidate);
                 return;
             }
         }
-        candidates.add(scene);
+        candidates.add(candidate);
     }
 }
