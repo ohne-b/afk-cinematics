@@ -77,22 +77,78 @@ class TravelZoomTest {
         for (boolean gradual : new boolean[]{false, true}) zoomInCorner(5, gradual, false);
     }
 
+    @Test void aSecondZoomCanMoveBehindThePlayerAfterLeavingTheCorner() {
+        walkOut(50);
+    }
+
+    @Test void aZoomAlreadyAtFullStrengthRecoversOnceThereIsSpaceBehindThePlayer() {
+        walkOut(30);
+    }
+
+    private static void walkOut(int firstFov) {
+        var corner = new Corner(5, 2);
+        var rig = escort(corner);
+        var session = longEscort(rig);
+        Pose previous = null;
+        int work = 0;
+        for (int tick = 0; tick < 219; tick++) {
+            long now = tick * 50_000_000L;
+            double fov = tick < 20 ? 70 : tick < 90 ? firstFov : 30;
+            Vec player = new Vec(0, 0, Math.clamp(tick - 40, 0, 40) * .2);
+            session.viewport(fov * .85, ASPECT, true, .36, 1.26);
+            session.tick(now);
+            assertTrue(rig.follow(player, now, false, true));
+            Pose local = session.frame(now);
+            if (tick == 0 && local == null) continue;
+            rig.style(session.type());
+            int cuts = rig.cuts();
+            corner.queries = 0;
+            Pose view = rig.apply(local, session.focus(), session.take(), false);
+            work += corner.queries;
+            rig.worldLens(fov);
+            assertNotNull(view);
+            Vec from = cuts == rig.cuts() ? previous.position() : view.position();
+            assertTrue(corner.clear(from, view.position()));
+            assertTrue(corner.visible(view.position(), player));
+            assertTrue(corner.visible(view.position(), player.add(new Vec(0, -.65, 0))));
+            if (tick >= 80) {
+                var lens = Projection.perspective(fov, ASPECT, true);
+                assertTrue(lens.fits(view, player.add(CENTER), .3, .9, 1), "Cropped at tick " + tick);
+            }
+            assertEquals(1, session.take());
+            previous = view;
+        }
+        assertEquals(3, rig.cuts());
+        assertTrue(work < 4_000, "Repeated geometry searches after leaving the corner");
+    }
+
+    private static final class Corner implements Geometry {
+        private final double left, back;
+        int queries;
+
+        Corner(double left, double back) {
+            this.left = left;
+            this.back = back;
+        }
+
+        private boolean inside(Vec p, double margin) {
+            return p.x() > -left + margin && p.x() < 5 - margin
+                && p.z() > -back + margin && p.y() > -1.17 + margin;
+        }
+
+        public boolean clear(Vec from, Vec to, double margin) {
+            queries++;
+            return inside(from, .25 + margin) && inside(to, .25 + margin);
+        }
+
+        public boolean visible(Vec from, Vec to, double margin) {
+            queries++;
+            return inside(from, margin) && inside(to, margin);
+        }
+    }
+
     private static void zoomInCorner(double left, boolean gradual, boolean roomForPlayer) {
-        var corner = new Geometry() {
-            int queries;
-            private boolean inside(Vec p, double margin) {
-                return p.x() > -left + margin && p.x() < 5 - margin
-                    && p.z() > -4 + margin && p.y() > -1.17 + margin;
-            }
-            public boolean clear(Vec from, Vec to, double margin) {
-                queries++;
-                return inside(from, .25 + margin) && inside(to, .25 + margin);
-            }
-            public boolean visible(Vec from, Vec to, double margin) {
-                queries++;
-                return inside(from, margin) && inside(to, margin);
-            }
-        };
+        var corner = new Corner(left, 4);
         var rig = escort(corner);
         var session = longEscort(rig);
         Pose previous = null;
