@@ -71,10 +71,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(neo["dependencies"], "")
         self.assertEqual(neo["java"], 21)
 
+    def fabric_metadata(self, target):
+        return {"id": release.MOD_ID, "version": "0.1.0+mc" + target["target"],
+                "environment": "client", "license": "GPL-3.0-only",
+                "depends": {"minecraft": target["minecraft"], "fabricloader": ">=0.19.3",
+                            "fabric-api": "*", "java": f">={target['java']}"},
+                "mixins": ["camera.mixins.json"]}
+
     def test_fabric_jar_rejects_wrong_version_license_and_test_leakage(self):
         target = self.target("fabric")
-        valid = {"id": release.MOD_ID, "version": "0.1.0+mc1.21.11-fabric", "environment": "client",
-                 "license": "GPL-3.0-only", "depends": {"minecraft": "1.21.11"}}
+        valid = self.fabric_metadata(target)
         cases = [(valid, None, True), (dict(valid, version="0.0.9"), None, False),
                  (dict(valid, license="MIT"), None, False), (valid, "dev/ohneb/GameTest.class", False)]
         for index, (meta, extra, accepted) in enumerate(cases):
@@ -90,30 +96,55 @@ class ReleaseTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.validate_jar(path, target, "0.1.0", "license\n")
 
-    def test_neoforge_jar_checks_exact_game_requirement(self):
+    def test_fabric_jar_requires_runtime_dependencies_for_each_java_version(self):
+        license_text = "SPDX-License-Identifier: GPL-3.0-only\n"
+        for game, wrong_java in (("1.21.11", ">=25"), ("26.3", ">=21")):
+            target = self.target("fabric", game)
+            release.validate_jar(self.write_jar(target), target, "0.1.0", license_text)
+            invalid = {"minecraft": "*", "fabricloader": ">=0.20.1", "fabric-api": "0.1.0", "java": wrong_java}
+            for name, wrong in invalid.items():
+                for value in (None, wrong):
+                    meta = self.fabric_metadata(target)
+                    if value is None:
+                        del meta["depends"][name]
+                    else:
+                        meta["depends"][name] = value
+                    path = self.write_jar(target, {"fabric.mod.json": json.dumps(meta)})
+                    with self.subTest(game=game, name=name, value=value), self.assertRaisesRegex(ValueError, name):
+                        release.validate_jar(path, target, "0.1.0", license_text)
+
+    def neoforge_dependency(self, mod, version_range):
+        return f'''[[dependencies.{release.MOD_ID}]]
+modId = "{mod}"
+type = "required"
+versionRange = "{version_range}"
+side = "CLIENT"
+'''
+
+    def test_neoforge_jar_requires_loader_and_client_dependencies(self):
         target = self.target("neoforge")
-        for game in ("[1.21.11]", "[1.21,)"):
-            path = self.root / "neo.jar"
-            with ZipFile(path, "w") as jar:
-                jar.writestr("LICENSE.md", "license")
-                jar.writestr("META-INF/neoforge.mods.toml", f'''license = "GPL-3.0-only"
-[[mods]]
-modId = "{release.MOD_ID}"
-version = "0.1.0+mc1.21.11-neoforge"
-[[dependencies.{release.MOD_ID}]]
-modId = "neoforge"
-versionRange = "[21.11.48,)"
-side = "CLIENT"
-[[dependencies.{release.MOD_ID}]]
-modId = "minecraft"
-versionRange = "{game}"
-side = "CLIENT"
-''')
-            if game == "[1.21.11]":
-                release.validate_jar(path, target, "0.1.0", "license")
-            else:
-                with self.assertRaises(ValueError):
-                    release.validate_jar(path, target, "0.1.0", "license")
+        license_text = "SPDX-License-Identifier: GPL-3.0-only\n"
+        path = self.write_jar(target)
+        release.validate_jar(path, target, "0.1.0", license_text)
+        name = "META-INF/neoforge.mods.toml"
+        with ZipFile(path) as jar:
+            valid = jar.read(name).decode()
+        cases = {"loader": valid.replace("javafml", "other"),
+                 "loader version": valid.replace("[4,)", "[1,)"),
+                 "game range": valid.replace("[1.21.11]", "[1.21,)"),
+                 "NeoForge minimum": valid.replace("[21.11.48,)", "[21.11.1,)")}
+        for mod, requirement in (("minecraft", "[1.21.11]"), ("neoforge", "[21.11.48,)")):
+            dependency = self.neoforge_dependency(mod, requirement)
+            cases[f"missing {mod}"] = valid.replace(dependency, "")
+            cases[f"duplicate {mod}"] = valid + dependency
+            cases[f"optional {mod}"] = valid.replace(dependency, dependency.replace("required", "optional"))
+            cases[f"both sides {mod}"] = valid.replace(dependency, dependency.replace("CLIENT", "BOTH"))
+        for case, meta in cases.items():
+            path = self.write_jar(target, {name: meta})
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError) as error:
+                    release.validate_jar(path, target, "0.1.0", license_text)
+                self.assertIn(path.name, str(error.exception))
 
     def test_missing_artifact_fails_before_bundle_is_written(self):
         release.prepare(self.root, "0.1.0")
@@ -124,31 +155,24 @@ side = "CLIENT"
             release.bundle(self.root, "0.1.0", "a" * 40, self.root / "missing", out)
         self.assertFalse(out.exists())
 
-    def write_group_member(self, target, overrides=None):
+    def write_jar(self, target, overrides=None):
         entries = {"LICENSE.md": b"SPDX-License-Identifier: GPL-3.0-only\n",
                    "Camera.class": b"same compiled code", "assets/logo.png": b"same resource"}
-        version = "0.1.0+mc" + target["target"]
         if target["loader"] == "fabric":
-            entries["fabric.mod.json"] = json.dumps({"id": release.MOD_ID, "version": version,
-                "environment": "client", "license": "GPL-3.0-only",
-                "depends": {"minecraft": target["minecraft"], "fabricloader": ">=0.19.3", "java": ">=21"},
-                "mixins": ["camera.mixins.json"]}).encode()
+            entries["fabric.mod.json"] = json.dumps(self.fabric_metadata(target))
             entries["META-INF/MANIFEST.MF"] = ("Manifest-Version: 1.0\r\nFabric-Mapping-Namespace: intermediary\r\n"
                 f"Fabric-Minecraft-Version: {target['minecraft']}\r\n\r\n").encode()
         else:
-            entries["META-INF/neoforge.mods.toml"] = f'''license = "GPL-3.0-only"
+            meta = f'''modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "GPL-3.0-only"
 [[mods]]
 modId = "{release.MOD_ID}"
-version = "{version}"
-[[dependencies.{release.MOD_ID}]]
-modId = "minecraft"
-versionRange = "[{target['minecraft']}]"
-side = "CLIENT"
-[[dependencies.{release.MOD_ID}]]
-modId = "neoforge"
-versionRange = "{target['neoforge_range']}"
-side = "CLIENT"
-'''.encode()
+version = "0.1.0+mc{target['target']}"
+'''
+            meta += self.neoforge_dependency("minecraft", f"[{target['minecraft']}]")
+            meta += self.neoforge_dependency("neoforge", target["neoforge_range"])
+            entries["META-INF/neoforge.mods.toml"] = meta
         entries.update(overrides or {})
         path = self.root / "download" / target["file"]
         path.parent.mkdir(exist_ok=True)
@@ -163,7 +187,7 @@ side = "CLIENT"
         (self.root / "LICENSE.md").write_text(license_text)
         for loader in ("fabric", "neoforge"):
             for game, neo in (("1.21", "21.0.167"), ("1.21.1", "21.1.265")):
-                self.write_group_member(self.target(loader, game, neo))
+                self.write_jar(self.target(loader, game, neo))
         out = self.root / "bundle"
         def archive(command, **kwargs):
             Path(next(a.removeprefix("--output=") for a in command if a.startswith("--output="))).write_bytes(b"source")
@@ -190,10 +214,10 @@ side = "CLIENT"
         (self.root / "LICENSE.md").write_text("SPDX-License-Identifier: GPL-3.0-only\n")
         first = self.target("fabric", "1.21")
         second = self.target("fabric", "1.21.1")
-        path = self.write_group_member(first, {"Camera.class": b"different first entry"})
+        path = self.write_jar(first, {"Camera.class": b"different first entry"})
         with ZipFile(path, "a") as jar, self.assertWarns(UserWarning):
             jar.writestr("Camera.class", b"same compiled code")
-        self.write_group_member(second)
+        self.write_jar(second)
         output = self.root / "bundle"
         with patch("release.subprocess.run"), self.assertRaisesRegex(ValueError, "Duplicate"):
             release.bundle(self.root, "0.1.0", "a" * 40, self.root / "download", output)
@@ -202,8 +226,8 @@ side = "CLIENT"
     def test_grouping_rejects_changed_code_resources_and_manifest_contracts(self):
         first = self.target("fabric", "1.21")
         second = self.target("fabric", "1.21.1")
-        first_path = self.write_group_member(first)
-        with ZipFile(self.write_group_member(second)) as jar:
+        first_path = self.write_jar(first)
+        with ZipFile(self.write_jar(second)) as jar:
             changed_meta = json.loads(jar.read("fabric.mod.json"))
         changed_meta["depends"]["java"] = ">=25"
         cases = ({"Camera.class": b"different code"}, {"assets/logo.png": b"different resource"},
@@ -211,12 +235,12 @@ side = "CLIENT"
                  {"fabric.mod.json": json.dumps(changed_meta).encode()})
         for change in cases:
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "payload differs"):
-                release.grouped_jars([first, second], [first_path, self.write_group_member(second, change)], "0.1.0")
+                release.grouped_jars([first, second], [first_path, self.write_jar(second, change)], "0.1.0")
 
     def test_neoforge_2612_keeps_its_separate_annotation_build(self):
         matrix = [self.target("neoforge", game, neo) for game, neo in
                   (("26.1", "26.1.0.19-beta"), ("26.1.1", "26.1.1.12-beta"), ("26.1.2", "26.1.2.124"))]
-        groups = release.grouped_jars(matrix, [self.write_group_member(t) for t in matrix], "0.1.0")
+        groups = release.grouped_jars(matrix, [self.write_jar(t) for t in matrix], "0.1.0")
         self.assertEqual([t["game_versions"] for t, _, _ in groups], ["26.1\n26.1.1", "26.1.2"])
 
     def test_complete_bundle_copies_only_primary_jars_and_archives_pinned_source(self):
@@ -230,13 +254,7 @@ side = "CLIENT"
         license_text = "SPDX-License-Identifier: GPL-3.0-only\n"
         (self.root / "LICENSE.md").write_text(license_text)
         incoming = self.root / "download"
-        incoming.mkdir()
-        jar_path = incoming / target["file"]
-        with ZipFile(jar_path, "w") as jar:
-            jar.writestr("LICENSE.md", license_text)
-            jar.writestr("fabric.mod.json", json.dumps({"id": release.MOD_ID,
-                "version": "0.1.0+mc1.21.11-fabric", "environment": "client", "license": "GPL-3.0-only",
-                "depends": {"minecraft": "1.21.11"}}))
+        jar_path = self.write_jar(target)
         (incoming / "unrelated-sources.jar").write_bytes(b"not a release file")
         out = self.root / "bundle"
 
