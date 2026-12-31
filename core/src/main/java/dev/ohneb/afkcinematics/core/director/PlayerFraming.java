@@ -93,6 +93,17 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         return subject.add(axes.right().scale(room * depth)).add(axes.up().scale(lift * depth));
     }
 
+    /** Keep a little look room inside the player's block beside a wall. Scale both
+     * endpoints together so a curved move retains the same smooth focus travel. */
+    Shot compact(Shot shot, Vec subject) {
+        double reach = Math.max(subject.distance(shot.focusStart()), subject.distance(shot.focusEnd()));
+        if (reach <= .35) return null;
+        double scale = .35 / reach;
+        Shot compact = new Shot(shot.type(), shot.path(), subject.lerp(shot.focusStart(), scale),
+            subject.lerp(shot.focusEnd(), scale), shot.duration());
+        return fits(compact, subject, .98) ? compact : null;
+    }
+
     private boolean fits(Shot shot, Vec subject, double fill) {
         for (int i = 0; i <= SAMPLES; i++) {
             Pose eye = shot.sample(shot.duration() * i / SAMPLES);

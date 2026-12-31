@@ -63,9 +63,12 @@ final class ShotSearch {
             // Rank the real close positions. Reflecting distant views after ranking can
             // turn two apparently different angles into exactly the same portrait.
             Vec arm = new Vec(0, .26, 1.18 * minimumDistance / distanceScale);
-            for (double angle : PORTRAIT_ANGLES) portraits.add(arm.rotateY(bearing + angle));
-            Collections.shuffle(portraits, random);
-            for (double angle : PORTRAIT_ANGLES) portraits.add(arm.rotateY(bearing + angle + 180));
+            var angles = new ArrayList<>(PORTRAIT_ANGLES);
+            Collections.shuffle(angles, random);
+            for (double angle : angles) portraits.add(arm.rotateY(bearing + angle));
+            // If a wall rules out the face, try a side profile before the back of the head.
+            angles.sort(Comparator.comparingDouble(angle -> -Math.abs(angle)));
+            for (double angle : angles) portraits.add(arm.rotateY(bearing + angle + 180));
         }
     }
 

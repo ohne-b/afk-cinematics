@@ -99,6 +99,22 @@ class PlayerFramingTest {
         assertTrue(session.ended());
     }
 
+    @Test void aWallBeyondTheActorStillAllowsACompactProfile() {
+        var alcove = new Geometry() {
+            public boolean clear(Vec from, Vec to, double margin) { return true; }
+            public boolean visible(Vec from, Vec to, double margin) { return to.distance(SUBJECT) + margin < .5; }
+        };
+        var scene = new Scene(SUBJECT, EYE, Scene.Kind.PLAYER, 0);
+        var checks = new ShotValidation(alcove, SUBJECT, 0);
+        var viewport = screen(70, 16.0 / 9);
+        Shot compact = checks.destination(STILL, scene, viewport, null);
+        assertNotNull(compact);
+        assertSame(STILL.path(), compact.path());
+        assertTrue(compact.focusStart().z() > SUBJECT.z() + .2);
+        assertTrue(compact.focusStart().distance(SUBJECT) < .5);
+        assertTrue(viewport.lens().fits(compact.sample(0), SUBJECT, WIDTH, HEIGHT, .98));
+    }
+
     @Test void recomposesOnlyOnViewportChangeAndNeverDuringACapture() {
         var world = new Geometry() {
             int paths;

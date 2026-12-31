@@ -28,9 +28,10 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
             Shot composed = viewport.compose(candidate, subject, bearing);
             if (composed == null) return null;
             if (PlayerFraming.clear(environment, composed, subject)) return composed;
-            // Keep a centered take when a neighboring block obstructs only the extra look room.
             // A shortened pan cannot fall back to its original, wider endpoints.
             if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
+            Shot compact = viewport.compact(composed, subject);
+            if (compact != null && PlayerFraming.clear(environment, compact, subject)) return compact;
         }
         return PlayerFraming.clear(environment, candidate, subject) ? candidate : null;
     }

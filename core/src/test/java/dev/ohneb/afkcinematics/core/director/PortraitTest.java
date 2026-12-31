@@ -106,6 +106,8 @@ class PortraitTest {
         assertNotNull(plan);
         assertTrue(plan.shot().start().z() < SUBJECT.z());
         assertTrue(plan.shot().end().z() < SUBJECT.z());
+        Vec offset = plan.shot().start().subtract(SUBJECT);
+        assertTrue(Math.abs(offset.x()) > Math.abs(offset.z()), "The portrait opened squarely behind the head");
     }
 
     @Test void portraitOnlySequencesVaryTheActualCloseAngleAcrossCuts() {
