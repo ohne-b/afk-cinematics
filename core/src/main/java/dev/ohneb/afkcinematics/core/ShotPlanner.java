@@ -65,21 +65,25 @@ final class ShotPlanner {
         return supported && history.wildlifeReady() && random.nextDouble() < .15;
     }
 
-    static double preparationSeconds(CinematicConfig config) {
+    static double preparationSeconds(CinematicConfig config, double tickSeconds) {
         int player = config.subject == Subject.SCENERY ? 0 : ShotSearch.playerAttempts(config);
         int scenery = config.subject == Subject.PLAYER ? 0 : ScenerySearch.STEPS;
-        return Math.max(4, (player + scenery + WILDLIFE_PROBES + 2) / (20.0 * stepsPerTick(config)) + .5);
+        int attempts = player + scenery + WILDLIFE_PROBES + 2;
+        return Math.max(4, attempts * tickSeconds / stepsPerTick(config, tickSeconds) + .5);
     }
 
-    static int stepsPerTick(CinematicConfig config) {
-        // Quick takes must fit a complete rejected-player/scenery search before their deadline.
-        return config.pace == CinematicConfig.Pace.QUICK ? 5 : 2;
+    private static int stepsPerTick(CinematicConfig config, double tickSeconds) {
+        // Maintain the normal search rate on slow ticks, then start earlier instead of
+        // asking a struggling client to process an entire scene in one tick.
+        int normal = config.pace == CinematicConfig.Pace.QUICK ? 5 : 2;
+        return Math.clamp(Math.round(normal * tickSeconds * 20), normal, 8);
     }
 
     /** A live animal can leave between preparation and rendering. Budget a normal view as a backup. */
-    void prepare(Geometry geometry) {
+    void prepare(Geometry geometry, double tickSeconds) {
         if (ready() && prepared.getLast().scene().animal() == null) return;
-        for (int step = 0; step < stepsPerTick(config) && !exhausted(); step++) {
+        int budget = stepsPerTick(config, tickSeconds);
+        for (int step = 0; step < budget && !exhausted(); step++) {
             Plan plan = next(geometry);
             if (plan == null) continue;
             prepared.add(plan);

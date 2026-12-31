@@ -136,7 +136,7 @@ class SleepTest {
         config.shots = EnumSet.of(Shot.Type.DRIFT);
         var entry = new Pose(BED, 0, 0);
         var planner = new ShotPlanner(BED, entry, 90, config, new ShotHistory(), new Random(2), Scene.Kind.SLEEP, null);
-        planner.prepare(OPEN);
+        planner.prepare(OPEN, .05);
         Shot shot = planner.takePrepared().shot();
         Vec obstacle = shot.sample(4).position();
         for (boolean terrain : new boolean[]{true, false}) {

@@ -27,7 +27,8 @@ public final class CinematicSession {
 
     private ShotPlanner pending;
     private Advance advance = Advance.SCHEDULED;
-    private long shotStarted, handoff, retryAt;
+    private long shotStarted, handoff, retryAt, previousTick;
+    private double tickSeconds = .05;
     private Shot shot;
     private Scene scene;
     private Pose current;
@@ -57,6 +58,11 @@ public final class CinematicSession {
     public void tick(long now) {
         if (!update(now) || capturing()) return;
         long time = clock.now();
+        // Measure the time the take actually advanced. Neither a capture nor a suspended
+        // client should trigger a burst of world queries when rendering resumes.
+        double interval = (time - previousTick) / 1e9;
+        previousTick = time;
+        tickSeconds = Math.clamp(tickSeconds + (interval - tickSeconds) * .25, .05, 1);
         if (advance == Advance.SCHEDULED && scene != null && scene.animal() != null
             && !geometry.available(scene, current.position())) {
             advance = Advance.EARLY;
@@ -66,7 +72,7 @@ public final class CinematicSession {
             if (time < retryAt || !needsPlan(time)) return;
             pending = new ShotPlanner(subject, entry, bearing, config, history, random, activity, fishingTarget);
         }
-        pending.prepare(geometry);
+        pending.prepare(geometry, tickSeconds);
         if (!pending.ready() && pending.exhausted()) {
             if (shot != null && adaptiveTravel()) deferTravel(time);
             else if (shot == null || time >= handoff) end();
@@ -76,7 +82,7 @@ public final class CinematicSession {
     private boolean needsPlan(long time) {
         if (shot == null || advance != Advance.SCHEDULED || shot.type().fixedTravel()) return true;
         double lead = switch (activity) {
-            case PLAYER -> ShotPlanner.preparationSeconds(config);
+            case PLAYER -> ShotPlanner.preparationSeconds(config, tickSeconds);
             case SLEEP -> 12;
             default -> 4;
         };
