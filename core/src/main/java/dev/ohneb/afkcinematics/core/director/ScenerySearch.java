@@ -71,7 +71,7 @@ final class ScenerySearch {
         Geometry environment = geometry.forScene(scene);
         Shot shot = moves.nextScenery(environment, ATTEMPTS - attempts);
         attempts++;
-        if (shot != null && shot.inRange(anchor)) {
+        if (shot != null && shot.inRange(geometry.playerSubject(anchor))) {
             clear++;
             if (rank(shot, scene, environment)) return best;
         }
@@ -98,7 +98,7 @@ final class ScenerySearch {
         Geometry environment = geometry.forScene(scene);
         Shot shot = moves.nextScenery(environment, EARLY_ATTEMPTS - earlyAttempts);
         earlyAttempts++;
-        boolean strong = shot != null && shot.inRange(anchor) && rank(shot, scene, environment);
+        boolean strong = shot != null && shot.inRange(geometry.playerSubject(anchor)) && rank(shot, scene, environment);
         if (best != null || moves.exhausted() || earlyAttempts == EARLY_ATTEMPTS) moves = null;
         return strong ? best : null;
     }

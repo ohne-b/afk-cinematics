@@ -43,6 +43,42 @@ class SceneryRangeTest {
 
     private final Cliff cliff = new Cliff();
 
+    @Test void longSleepViewsStayWithinRangeOfTheSleeperAtTheHeadOfTheBed() {
+        Vec bed = new Vec(.5, 64.8, 0);
+        Vec sleeper = new Vec(.5, 64.8175, .5);
+        var ridge = new Geometry() {
+            @Override public Vec playerSubject(Vec original) { return sleeper; }
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return Math.min(from.y(), to.y()) > 64.25 + margin;
+            }
+            @Override public boolean visible(Vec from, Vec to, double margin) {
+                return from.distance(to) + 2 * margin <= 32;
+            }
+            @Override public Scene scenery(Vec anchor, Pose entry, double bearing, int index) {
+                if (index != 17) return null;
+                var probe = SurfaceProbe.at(anchor, bearing, index);
+                Vec point = new Vec(Math.floor(probe.center().x()) + .5, 69, Math.floor(probe.center().z()) + .5);
+                var top = new SurfaceProbe.Column(point, SurfaceProbe.Cover.GROUND);
+                var slope = new SurfaceProbe.Column(point.add(new Vec(0, -4, 2)), SurfaceProbe.Cover.GROUND);
+                return probe.frame(top, List.of(top, slope));
+            }
+        };
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.STILL, Shot.Type.TRAVERSE);
+        config.pace = CinematicConfig.Pace.LONG;
+        var session = new CinematicSession(bed, new Pose(sleeper, 0, 0), 0, config, ridge,
+            new Random(1363), Scene.Kind.SLEEP);
+        boolean scenery = false;
+        for (long now = 0; now <= 55_000_000_000L; now += TICK) {
+            session.tick(now);
+            Pose view = session.frame(now);
+            assertNotNull(view, "A traverse past the limit displaced the safe view");
+            assertTrue(Scene.inRange(view.position(), sleeper));
+            scenery |= session.scenery();
+        }
+        assertTrue(scenery);
+    }
+
     private CinematicSession prepare() {
         var config = new CinematicConfig();
         config.subject = CinematicConfig.Subject.SCENERY;

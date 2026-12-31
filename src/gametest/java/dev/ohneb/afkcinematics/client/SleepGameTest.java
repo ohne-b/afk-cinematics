@@ -67,6 +67,7 @@ public final class SleepGameTest implements FabricClientGameTest {
                 .withDestinationDir(Path.of(System.getProperty("afkcinematics.test.artifacts"))));
             context.runOnClient(client -> {
                 require(AfkCinematics.screen() instanceof InBedChatScreen, "Sleep replaced vanilla's bed controls");
+                checkRangeOrigin(AfkCinematics.active());
                 require(!client.options.keyUse.isDown(), "Bed entry left the controller Use hold active");
                 client.options.keyUse.setDown(false);
                 require(AfkCinematics.frameLimit() == 0, "Sleep applied the AFK frame cap");
@@ -129,6 +130,17 @@ public final class SleepGameTest implements FabricClientGameTest {
                 AfkCinematics.stop();
             });
         }
+    }
+
+    private static void checkRangeOrigin(ActiveCinematic owner) {
+        try {
+            var field = ActiveCinematic.class.getDeclaredField("world");
+            field.setAccessible(true);
+            var geometry = (WorldGeometry)field.get(owner);
+            var center = owner.context.bed().center();
+            require(geometry.playerSubject(center).distance(owner.context.subject(1)) < .01,
+                "The camera range followed the bed midpoint instead of the sleeper");
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
     private static void sleep(ServerPlayer player, BlockPos bed) {

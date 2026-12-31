@@ -146,12 +146,12 @@ final class ActiveCinematic {
         // A hook or mount can disappear after planning and before this frame commits the shot.
         updateActivity();
         updateViewport(client);
-        if (bed != null) return true;
 
         var player = context.player;
         float partial = context.world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
         Vec subject = context.subject(partial);
         if (rig == null) {
+            // Compose around the bed midpoint, but measure range from the sleeper at its head.
             world.renderedPlayer(subject);
             return true;
         }
