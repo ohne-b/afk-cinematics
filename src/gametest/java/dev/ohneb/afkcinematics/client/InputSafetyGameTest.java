@@ -52,6 +52,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             context.waitFor(client -> client.player.onGround() && client.player.getMainHandItem().is(Items.SNOWBALL));
             context.waitTicks(20);
             mappedActions(context);
+            InputOwnershipChecks.run(context);
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
                 require(player.getInventory().countItem(Items.SNOWBALL) == 12, "A mapped wake dropped or threw a snowball");

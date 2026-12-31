@@ -20,12 +20,12 @@ public abstract class KeyMappingMixin {
     /*@WrapMethod(method = {"releaseAll", "setAll", "resetToggleKeys"})
     *///?}
     private static void afkCinematics$restoreBindings(Operation<Void> original) {
-        MappedInput.restoreBindings(() -> original.call());
+        MappedInput.vanillaUpdate(() -> original.call());
     }
 
-    @Inject(method = "set", at = @At("HEAD"), cancellable = true)
-    private static void afkCinematics$mappedKey(InputConstants.Key key, boolean down, CallbackInfo ci) {
-        if (MappedInput.blockKey(key, down)) ci.cancel();
+    @WrapMethod(method = "set")
+    private static void afkCinematics$mappedKey(InputConstants.Key key, boolean down, Operation<Void> original) {
+        if (!MappedInput.blockKey(key, down)) MappedInput.vanillaUpdate(() -> original.call(key, down));
     }
 
     @Inject(method = "setDown", at = @At("HEAD"), cancellable = true)

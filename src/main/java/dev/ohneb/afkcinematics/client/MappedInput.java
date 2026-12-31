@@ -25,7 +25,7 @@ import static dev.ohneb.afkcinematics.client.CinematicInput.suppressed;
 public final class MappedInput {
     private static final Set<InputConstants.Key> HELD_KEYS = new HashSet<>();
     private static final Map<KeyMapping, InputConstants.Key> HELD_BINDINGS = new HashMap<>();
-    private static int restoring;
+    private static int vanillaUpdates;
     private static boolean queuedWake;
 
     private MappedInput() { }
@@ -37,10 +37,11 @@ public final class MappedInput {
         HELD_BINDINGS.put(binding, key);
     }
 
-    public static void restoreBindings(Runnable action) {
-        restoring++;
+    // A reset, a physical event and the setters called by a broadcast are not new controller events.
+    public static void vanillaUpdate(Runnable action) {
+        vanillaUpdates++;
         try { action.run(); }
-        finally { restoring--; }
+        finally { vanillaUpdates--; }
     }
 
     // KeyMapping.set broadcasts to every binding. A direct setDown belongs to one binding,
@@ -54,11 +55,16 @@ public final class MappedInput {
     }
 
     private static boolean trustedRelease(boolean down) {
-        return !down && restoring == 0 && Minecraft.getInstance().isWindowActive();
+        return !down && vanillaUpdates == 0 && Minecraft.getInstance().isWindowActive();
     }
 
     private static boolean claimMappedPress(InputConstants.Key key) {
-        return restoring == 0 && (inRetainedChat() || mappedWake(key));
+        return vanillaUpdates == 0 && (inRetainedChat() || held(key) || !suppressed(key) && mappedWake(key));
+    }
+
+    private static void blockPress(InputConstants.Key key) {
+        clearBindings(key);
+        if (!inRetainedChat() && mappedWake(key)) stop();
     }
 
     public static boolean blockKey(InputConstants.Key key, boolean down) {
@@ -66,12 +72,9 @@ public final class MappedInput {
             if (trustedRelease(down)) HELD_KEYS.remove(key);
             return true;
         }
-        if (!down) return false;
-        if (held(key)) return true;
-        if (suppressed(key) || !claimMappedPress(key)) return false;
+        if (!down || !claimMappedPress(key)) return held(key);
         HELD_KEYS.add(key);
-        clearBindings(key);
-        if (!inRetainedChat()) stop();
+        blockPress(key);
         return true;
     }
 
@@ -80,11 +83,11 @@ public final class MappedInput {
         var key = access.afkCinematics$key();
         if (HELD_BINDINGS.containsKey(binding)) {
             if (trustedRelease(down)) HELD_BINDINGS.remove(binding);
-        } else if (!held(key) && !suppressed(key)) {
-            if (!down || !claimMappedPress(key)) return false;
+        } else if (down && claimMappedPress(key)) {
             hold(binding, key);
-            clearBindings(key);
-            if (!inRetainedChat()) stop();
+            blockPress(key);
+        } else if (!held(key) && !suppressed(key)) {
+            return false;
         }
         clearBinding(access);
         return true;

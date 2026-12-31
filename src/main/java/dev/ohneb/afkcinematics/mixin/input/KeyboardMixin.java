@@ -3,8 +3,10 @@ package dev.ohneb.afkcinematics.mixin.input;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
+import dev.ohneb.afkcinematics.client.MappedInput;
 import dev.ohneb.afkcinematics.client.RenderScope;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -18,6 +20,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardMixin {
+    @WrapOperation(method = "keyPress", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/KeyMapping;set(Lcom/mojang/blaze3d/platform/InputConstants$Key;Z)V"))
+    private void afkCinematics$physicalKey(InputConstants.Key key, boolean down, Operation<Void> original) {
+        MappedInput.vanillaUpdate(() -> original.call(key, down));
+    }
+
     //? if <26.2 {
     @WrapMethod(method = "keyPress")
     //? if >=1.21.9 {

@@ -1,11 +1,14 @@
 package dev.ohneb.afkcinematics.mixin.input;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.platform.InputConstants;
 //? if >=1.21.9 && <26.3 {
 import com.mojang.blaze3d.platform.Window;
 //?}
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
+import dev.ohneb.afkcinematics.client.MappedInput;
 import dev.ohneb.afkcinematics.client.MouseButtons;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Minecraft;
@@ -31,6 +34,17 @@ public abstract class MouseMixin {
     /*@Shadow private int fakeRightMouse;
     *///?}
     @Unique private final MouseButtons afkCinematics$buttons = new MouseButtons();
+
+    // A forwarded release still has to finish vanilla's touch or screen drag.
+    //? if >=1.21.9 {
+    @WrapOperation(method = "onButton", at = @At(value = "INVOKE",
+    //?} else {
+    /*@WrapOperation(method = "onPress", at = @At(value = "INVOKE",
+    *///?}
+        target = "Lnet/minecraft/client/KeyMapping;set(Lcom/mojang/blaze3d/platform/InputConstants$Key;Z)V"))
+    private void afkCinematics$physicalButton(InputConstants.Key key, boolean down, Operation<Void> original) {
+        MappedInput.vanillaUpdate(() -> original.call(key, down));
+    }
 
     // Resolve the effective button before touchscreen filtering can discard a release.
     //? if >=26.3 {
