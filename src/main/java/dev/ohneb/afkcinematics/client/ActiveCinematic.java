@@ -67,7 +67,7 @@ final class ActiveCinematic {
     boolean applied() { return appliedCamera != null; }
 
     boolean sameCast() {
-        return hook != null && hook == FishingActivity.hook(context.player, context.world);
+        return hook != null && hook == context.liveCast(activity);
     }
 
     boolean finishedCast() {
@@ -96,7 +96,7 @@ final class ActiveCinematic {
         if (rig == null || session.capturing()) return;
         if (manual) {
             Scene.Kind next = context.activity(true, activity);
-            FishingHook cast = next == Scene.Kind.FISHING ? FishingActivity.hook(context.player, context.world) : null;
+            FishingHook cast = next == Scene.Kind.FISHING ? context.liveCast(activity) : null;
             Entity mount = context.player.getVehicle();
             if (next != activity || cast != hook || mount != vehicle) {
                 activity = next;

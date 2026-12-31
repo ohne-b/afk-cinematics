@@ -113,6 +113,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> CinematicMusic.manages(), 80);
             context.waitFor(client -> AfkCinematics.showing(), 60);
+            context.runOnClient(client -> checkRebound());
             Shot waitingTake = context.computeOnClient(client -> revealedShot);
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
@@ -224,6 +225,32 @@ public final class FishingGameTest implements FabricClientGameTest {
                 revealedShot = null;
                 focused = null;
             });
+        }
+    }
+
+    private static void checkRebound() {
+        var owner = AfkCinematics.active();
+        require(owner != null && owner.sameCast(), "Missing cast before the bite");
+        var hook = owner.context.player.fishing;
+        var position = hook.position();
+        double oldY = hook.yOld;
+        var subject = owner.context.subject(.5F);
+        double aim = FishingActivity.target(hook, .5F, subject).y();
+        try {
+            // The aim is .12 above water. Lift only the client float to .42 above it.
+            double lifted = subject.y() + aim + .30;
+            hook.setPos(position.x, lifted, position.z);
+            hook.yOld = lifted;
+            require(FishingActivity.hook(owner.context.player, owner.context.world) == null,
+                "A high float started a new cast");
+            require(owner.validActivity(), "The rebound lost the current cast");
+            require(CinematicInput.allowActivityUse(), "The rebound blocked the rod");
+            require(FishingActivity.target(hook, .5F, subject).y() == aim, "The aim rose with the float");
+            hook.setPos(position.x, lifted + .25, position.z);
+            require(!owner.sameCast(), "The camera followed a float clear of the water");
+        } finally {
+            hook.setPos(position.x, position.y, position.z);
+            hook.yOld = oldY;
         }
     }
 

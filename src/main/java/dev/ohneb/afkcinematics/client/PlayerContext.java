@@ -112,9 +112,13 @@ final class PlayerContext {
             player.zOld + (player.getZ() - player.zOld) * partial);
     }
 
+    FishingHook liveCast(Scene.Kind previous) {
+        return FishingActivity.hook(player, world, previous == Scene.Kind.FISHING ? lastCast : null);
+    }
+
     Scene.Kind activity(boolean manual, Scene.Kind previous) {
         boolean flying = player.isFallFlying() || player.getAbilities().flying;
-        if (!flying && FishingActivity.hook(player, world) != null) return Scene.Kind.FISHING;
+        if (!flying && liveCast(previous) != null) return Scene.Kind.FISHING;
         Entity mount = player.getVehicle();
         //? if >=1.21.2 {
         if (mount instanceof AbstractBoat) return Scene.Kind.BOAT;
