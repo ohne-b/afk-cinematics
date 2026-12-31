@@ -148,21 +148,7 @@ public final class CinematicInput {
         observeSleep();
         long token = token(key);
         if (action == InputConstants.RELEASE) return release(key, token);
-        var options = Minecraft.getInstance().options;
-        // The view can end while this chat stays open. Its typed keys still belong to the screen.
-        if (retainedChat != null && screen() == retainedChat) {
-            recordInput();
-            if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
-            INPUT.consume(token);
-            clearBindings(key);
-            // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
-            if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
-                && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
-                if (action == InputConstants.PRESS) stop();
-                return true;
-            }
-            return false;
-        }
+        if (retainedChat != null && screen() == retainedChat) return chatInput(key, action, screenshot);
         if (INPUT.consumed(token)) return true;
         if (screenshot && action == InputConstants.PRESS) {
             // Capture handlers read the event directly; shared bindings and repeats stay suppressed.
@@ -170,30 +156,57 @@ public final class CinematicInput {
             return false;
         }
         if (screenshot) return INPUT.suppressed(token);
-        if (screen() == null && (matches(TOGGLE, key) || matches(SETTINGS, key) || matches(NEXT, key))) {
-            INPUT.consume(token);
-            clearBindings(key);
-            if (action == InputConstants.PRESS) {
-                if (matches(SETTINGS, key)) openSettings();
-                else if (matches(TOGGLE, key)) {
-                    if (ownsCamera() || manualControl()) stop();
-                    else requestStart();
-                } else nextShot();
-            }
+        if (screen() == null && control(key, action)) return true;
+        return gameplayInput(key);
+    }
+
+    // The view can end while this chat stays open. Its typed keys still belong to the screen.
+    private static boolean chatInput(InputConstants.Key key, int action, boolean screenshot) {
+        recordInput();
+        long token = token(key);
+        if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
+        consume(key);
+        // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
+        if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
+            && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
+            if (action == InputConstants.PRESS) stop();
             return true;
         }
-        if (canChat() && screen() == null && (matches(options.keyChat, key) || matches(options.keyCommand, key))) {
-            if (INPUT.suppressed(token)) return true;
-            INPUT.consume(token);
-            clearBindings(key);
-            if (action == InputConstants.PRESS) {
-                pendingChat = active();
-                commandChat = !matches(options.keyChat, key);
-            }
+        return false;
+    }
+
+    private static boolean control(InputConstants.Key key, int action) {
+        boolean toggle = matches(TOGGLE, key), settings = matches(SETTINGS, key);
+        if (toggle || settings || matches(NEXT, key)) {
+            consume(key);
+            if (action != InputConstants.PRESS) return true;
+            if (settings) openSettings();
+            else if (!toggle) nextShot();
+            else if (ownsCamera() || manualControl()) stop();
+            else requestStart();
             return true;
         }
+        if (!canChat()) return false;
+        var options = Minecraft.getInstance().options;
+        boolean chat = matches(options.keyChat, key);
+        if (!chat && !matches(options.keyCommand, key)) return false;
+        if (suppressed(key)) return true;
+        consume(key);
+        if (action == InputConstants.PRESS) {
+            pendingChat = active();
+            commandChat = !chat;
+        }
+        return true;
+    }
+
+    private static void consume(InputConstants.Key key) {
+        INPUT.consume(token(key));
+        clearBindings(key);
+    }
+
+    private static boolean gameplayInput(InputConstants.Key key) {
         boolean fishing = fishingUse(key);
-        boolean suppressed = INPUT.press(token, MAPPED_HOLDS.contains(key) || !fishing && wakesCamera(key));
+        boolean suppressed = INPUT.press(token(key), MAPPED_HOLDS.contains(key) || !fishing && wakesCamera(key));
         if (fishing && !suppressed) {
             fishingUse = key;
             recordInput();
