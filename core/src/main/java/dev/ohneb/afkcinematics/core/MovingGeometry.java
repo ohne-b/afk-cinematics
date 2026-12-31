@@ -145,8 +145,11 @@ public final class MovingGeometry implements Geometry {
                 Vec look = planted.lookAhead(Math.max(1, planted.position().distance(origin)));
                 return commit(planted, look, take, cut);
             }
-            // Recover on the same take while the director prepares a successor.
+            // Once the planted view loses the rider, continuing its pan from a
+            // moving camera can whip through the frame. Cut to a checked fallback
+            // while keeping the prepared successor on this same take.
             roadsideFinished = true;
+            route = route(null);
         }
         return travel(route, point, aim, take);
     }
@@ -250,7 +253,7 @@ public final class MovingGeometry implements Geometry {
 
     private Pose planted(TravelRoute route, Vec point, boolean cut) {
         if (roadside == null && !windowAt(point)) return null;
-        Vec eye = roadside == null ? point : previous.pose.position();
+        Vec eye = roadside == null ? point : roadside.position();
         Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth, bodyHeight);
         if (roadside == null) roadside = new RoadsideView(eye, aim);
         Pose view = roadside.sample(aim, cut ? 0 : elapsed);

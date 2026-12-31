@@ -1,0 +1,102 @@
+package dev.ohneb.afkcinematics.core;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TravelPanTest {
+    private static class World implements Geometry {
+        boolean closed;
+        public boolean clear(Vec from, Vec to, double margin) { return !closed; }
+        public boolean visible(Vec from, Vec to, double margin) { return from.distance(to) <= 32; }
+    }
+
+    private static MovingGeometry planted(Geometry world, Shot.Type type, Scene.Kind kind) {
+        var rig = new MovingGeometry(world, Vec.ZERO, 0);
+        rig.framing(kind, true);
+        rig.course(0);
+        rig.viewport(70, 16.0 / 9, true, .6, 1.3);
+        rig.style(type);
+        return rig;
+    }
+
+    @Test void theHeadHasTheSameLagAcrossNorthAtEveryFrameRate() {
+        Vec eye = new Vec(-17, 8, 2);
+        for (int fps : new int[]{10, 15, 24, 60, 144}) {
+            var head = new RoadsideView(eye, new Pose(eye, 170, 10).lookAhead(12));
+            for (int frame = 1; frame <= 2 * fps; frame++) {
+                double time = (double)frame / fps;
+                Vec aim = new Pose(eye, 170 + time * 20, 10 - time * 10).lookAhead(12);
+                Pose view = head.sample(aim, 1.0 / fps);
+                double lag = (1 - Math.exp(-6 * time)) / 6;
+                assertEquals(170 + (time - lag) * 20, view.yaw(), 1e-8);
+                assertEquals(10 - (time - lag) * 10, view.pitch(), 1e-8);
+                assertEquals(eye, view.position());
+            }
+        }
+    }
+
+    @Test void aSteadyPassKeepsSpaceInFrontOfTheWalker() {
+        Pose local = Pose.lookingAt(new Vec(12, 2.5, 5), Vec.ZERO);
+        for (int fps : new int[]{10, 30, 144}) {
+            var rig = planted(new World(), Shot.Type.PASS_BY, Scene.Kind.FOLLOW);
+            for (int frame = 0; frame <= 3 * fps; frame++) {
+                double time = (double)frame / fps;
+                Vec player = new Vec(0, 0, 4 * time);
+                assertTrue(rig.follow(player, Math.round(time * 1e9), false, true));
+                Pose view = rig.apply(local, Vec.ZERO, 1, false);
+                assertNotNull(view);
+                assertEquals(local.position(), view.position());
+                if (time >= 1.5) {
+                    Vec ray = view.lookAhead(1).subtract(view.position());
+                    double depth = -view.position().x() / ray.x();
+                    assertTrue(view.lookAhead(depth).z() > player.z() + .2);
+                }
+            }
+            assertEquals(1, rig.cuts());
+        }
+    }
+
+    @Test void aFastLaunchCutsOnceIfTheNextTakeIsStillBeingPrepared() {
+        // Simulate a delayed successor. No replacement plan is supplied to the rig.
+        for (var type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {
+            for (int fps : new int[]{10, 24, 60, 144}) {
+                var world = new World();
+                var rig = planted(world, type, Scene.Kind.FLIGHT);
+                Vec point = type == Shot.Type.PASS_BY ? new Vec(12, 2.5, 5) : new Vec(17, 8, 5);
+                Pose local = Pose.lookingAt(point, Vec.ZERO);
+                Pose previous = rig.apply(local, Vec.ZERO, 1, false);
+                boolean requested = false;
+                for (int frame = 1; frame <= 2 * fps; frame++) {
+                    double time = (double)frame / fps;
+                    Vec rider = new Vec(0, 0, 35 * time);
+                    assertTrue(rig.follow(rider, Math.round(time * 1e9), false, false));
+                    requested |= rig.needsReframe(Scene.Kind.FLIGHT);
+                    int cuts = rig.cuts();
+                    Pose view = rig.apply(local, Vec.ZERO, 1, false);
+                    assertNotNull(view);
+                    assertTrue(world.visible(view.position(), rider));
+                    assertTrue(rig.projection().fits(view, rider, .6, 1.3, 1));
+                    if (cuts == rig.cuts()) {
+                        double turn = Math.IEEEremainder(view.yaw() - previous.yaw(), 360);
+                        assertTrue(Math.abs(turn) * fps <= 45.001, "Unmarked pan snap at " + fps + " FPS");
+                    } else assertTrue(requested);
+                    if (rig.cuts() == 1) assertEquals(point, view.position());
+                    previous = view;
+                }
+                assertEquals(2, rig.cuts());
+            }
+        }
+    }
+
+    @Test void aLostViewNeverCommitsAnObstructedRecovery() {
+        var world = new World();
+        var rig = planted(world, Shot.Type.PASS_BY, Scene.Kind.FLIGHT);
+        Pose local = Pose.lookingAt(new Vec(12, 2.5, 5), Vec.ZERO);
+        assertNotNull(rig.apply(local, Vec.ZERO, 1, false));
+        assertTrue(rig.follow(Vec.ZERO, 50_000_000L, false, false));
+        world.closed = true;
+        assertNull(rig.apply(local, Vec.ZERO, 1, false));
+        assertEquals(1, rig.cuts());
+    }
+}
