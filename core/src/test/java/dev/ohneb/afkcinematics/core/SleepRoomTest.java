@@ -76,4 +76,38 @@ class SleepRoomTest {
         }
         assertTrue(session.ended());
     }
+
+    @Test void portraitFramingFitsTheWholeMoveWithoutExtraTerrainSearches() {
+        for (double fov : new double[]{30, 70, 110}) {
+            for (double aspect : new double[]{1, 9.0 / 16}) {
+                var config = new CinematicConfig();
+                config.letterbox = true;
+                var world = new Geometry() {
+                    int paths;
+                    public double baseFov() { return fov; }
+                    public boolean clear(Vec from, Vec to, double margin) { return true; }
+                    public boolean visible(Vec from, Vec to, double margin) { return true; }
+                    public boolean available(Scene scene, Vec eye) {
+                        return ViewQuality.frames(Pose.lookingAt(eye, scene.focus()), BED, 1.8, .6, .85 * fov, aspect, true);
+                    }
+                    public boolean valid(Shot shot, Vec entry, Vec... subjects) {
+                        paths++;
+                        return Geometry.super.valid(shot, entry, subjects);
+                    }
+                };
+                for (int seed = 0; seed < 10; seed++) {
+                    world.paths = 0;
+                    var planner = new ShotPlanner(BED, new Pose(BED, 0, 0), 90, config, new ShotHistory(),
+                        new Random(seed), Scene.Kind.SLEEP, null);
+                    planner.prepare(world, .05);
+                    assertTrue(planner.ready());
+                    assertTrue(world.paths <= 2);
+                    var plan = planner.takePrepared();
+                    assertEquals(plan.shot().start(), plan.scene().vantage());
+                    for (int frame = 0; frame <= 160; frame++)
+                        assertTrue(world.available(plan.scene(), plan.shot().sample(frame * .05).position()));
+                }
+            }
+        }
+    }
 }

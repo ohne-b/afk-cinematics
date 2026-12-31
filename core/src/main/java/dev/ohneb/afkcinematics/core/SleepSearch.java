@@ -84,8 +84,15 @@ final class SleepSearch {
         CameraPath path = move(view, type, mirror, scale);
         double length = history.empty() ? duration : CinematicConfig.Pace.LONG.maximumSeconds;
         Shot shot = new Shot(type, path, subject, subject, length).cutAfter(duration);
-        Scene scene = new Scene(subject, path.start(), Scene.Kind.SLEEP, 0);
-        return valid(geometry, scene, shot, bearing) ? new ShotPlanner.Plan(shot, scene) : null;
+        // A portrait window can need more distance than the lens alone suggests.
+        // Fit against the live screen before spending the single terrain check for this step.
+        for (int fit = 0; fit < 6; fit++) {
+            if (fit > 0) shot = shot.scaleAbout(subject, 1.2);
+            Scene scene = new Scene(subject, shot.start(), Scene.Kind.SLEEP, 0);
+            if (!framed(geometry, scene, shot)) continue;
+            return clear(geometry, scene, shot, bearing) ? new ShotPlanner.Plan(shot, scene) : null;
+        }
+        return null;
     }
 
     private CameraPath move(View view, Shot.Type type, int mirror, double scale) {
@@ -111,10 +118,19 @@ final class SleepSearch {
     static Vec bodyOffset(double bearing) { return new Vec(0, 0, .65).rotateY(bearing); }
 
     static boolean valid(Geometry geometry, Scene scene, Shot shot, double bearing) {
-        if (!shot.inRange(scene.focus())) return false;
+        return framed(geometry, scene, shot) && clear(geometry, scene, shot, bearing);
+    }
+
+    private static boolean framed(Geometry geometry, Scene scene, Shot shot) {
         // A curved move can lose the body at its closest approach even when both ends fit.
-        for (int sample = 0; sample <= 4; sample++)
+        int samples = shot.type() == Shot.Type.STILL ? 0 : 4;
+        for (int sample = 0; sample <= samples; sample++)
             if (!geometry.available(scene, shot.path().at(sample * .25))) return false;
+        return true;
+    }
+
+    private static boolean clear(Geometry geometry, Scene scene, Shot shot, double bearing) {
+        if (!shot.inRange(scene.focus())) return false;
         Vec offset = bodyOffset(bearing);
         return geometry.forScene(scene).valid(shot, shot.start(), scene.focus().add(offset), scene.focus().subtract(offset));
     }
