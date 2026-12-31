@@ -294,7 +294,14 @@ public final class MovingGeometry implements Geometry {
     }
 
     private Pose planted(TravelRoute route, Vec point, boolean cut) {
-        if (roadside == null && !windowAt(point)) return null;
+        if (roadside == null && !windowAt(point)) {
+            // The rider may have accelerated since planning. Try one closer position
+            // on the cut, with the same two-second window, before switching to tracking.
+            if (!cut || lead.speed() > MAX_PLANTED_SPEED) return null;
+            Vec arm = point.subtract(origin);
+            point = origin.add(new Vec(.9 * arm.x(), arm.y(), .9 * arm.z()));
+            if (!windowAt(point)) return null;
+        }
         Vec eye = roadside == null ? point : roadside.position();
         // Keep the intended pan just inside the live framing limit, even at full lead.
         Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth + .04, bodyHeight + .04);

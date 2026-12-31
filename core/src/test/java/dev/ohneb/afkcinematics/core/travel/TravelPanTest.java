@@ -101,6 +101,40 @@ class TravelPanTest {
         assertTrue(rig.needsReframe(Scene.Kind.FOLLOW));
     }
 
+    @Test void aBoatThatGainsSpeedWhilePlanningCanStillCutToAPlantedOverlook() {
+        for (boolean blocked : new boolean[]{false, true}) {
+            var world = new World() {
+                @Override public boolean visible(Vec from, Vec to, double margin) {
+                    return (!blocked || to.z() < 28) && super.visible(from, to, margin);
+                }
+            };
+            var rig = planted(world, Shot.Type.OVERLOOK, Scene.Kind.BOAT);
+            rig.framing(Scene.Kind.BOAT, false);
+            Pose first = Pose.lookingAt(new Vec(-17, 8, -2), Vec.ZERO);
+            Pose next = Pose.lookingAt(new Vec(17, 8, -2), Vec.ZERO);
+            assertTrue(rig.fixedWindow(next.position()));
+            for (int tick = 0; tick <= 40; tick++) {
+                assertTrue(rig.follow(new Vec(0, 0, tick * .4), tick * 50_000_000L, false, false));
+                assertNotNull(rig.apply(first, Vec.ZERO, 1, false));
+            }
+            assertTrue(rig.needsReframe(Scene.Kind.BOAT));
+            assertFalse(rig.fixedWindow(next.position()));
+            Pose start = rig.apply(next, Vec.ZERO, 2, false);
+            assertNotNull(start);
+            if (blocked) {
+                assertTrue(rig.needsReframe(Scene.Kind.BOAT), "A hidden future rider still requires recovery");
+                continue;
+            }
+            assertTrue(start.position().x() > 14 && start.position().x() < 17);
+            for (int tick = 41; tick <= 60; tick++) {
+                assertTrue(rig.follow(new Vec(0, 0, tick * .4), tick * 50_000_000L, false, false));
+                assertEquals(start.position(), rig.apply(next, Vec.ZERO, 2, false).position());
+                assertFalse(rig.needsReframe(Scene.Kind.BOAT));
+            }
+            assertEquals(2, rig.cuts());
+        }
+    }
+
     @Test void aFastLaunchCutsOnceIfTheNextTakeIsStillBeingPrepared() {
         // Simulate a delayed successor. No replacement plan is supplied to the rig.
         for (var type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {
