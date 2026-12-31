@@ -22,7 +22,7 @@ import static dev.ohneb.afkcinematics.client.TestSupport.*;
 /** Opt-in walking footage; real movement and jumps over a repeatable hill. */
 @SuppressWarnings("UnstableApiUsage")
 final class TraversalCapture {
-    static void run(ClientGameTestContext context, String label, boolean steep) {
+    static void run(ClientGameTestContext context, String label, boolean steep, int duration) {
         var directory = Path.of(System.getProperty("afkcinematics.test.artifacts"), "cinematography-" + label);
         var rows = new ArrayList<String>();
         rows.add("nanoseconds,x,y,z,yaw,pitch,cut,playerX,playerY,playerZ,grounded,type");
@@ -73,9 +73,12 @@ final class TraversalCapture {
                 key(context, InputConstants.KEY_W, InputConstants.PRESS);
                 boolean jumping = false;
                 long started = System.nanoTime();
-                while (System.nanoTime() - started < 40_000_000_000L) {
+                while (System.nanoTime() - started < duration * 1_000_000_000L) {
                     double seconds = (System.nanoTime() - started) / 1e9;
                     double travelled = context.computeOnClient(client -> client.player.getZ() - base.get().getZ());
+                    // A slow capture can take more than 40 seconds to get down the hill.
+                    // Finish the extended recording on the flat before leaving the fixture.
+                    if (seconds >= 40 && travelled >= 108) break;
                     boolean jump = seconds > 3 && seconds < 7 || travelled > 17 && travelled < 92;
                     if (jump != jumping) {
                         jumping = jump;

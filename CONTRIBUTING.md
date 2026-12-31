@@ -60,6 +60,8 @@ Use `-PcinematicCapture=<new-name>` for timestamped frames from a fixed snowy-fo
 view. Capture labels must be new so earlier footage is preserved.
 Add `-PcinematicScene=player` to check player framing in the forest, or choose
 `plains`, `cavern`, `fishing`, `boat` or `flight` for other view fixtures.
+For hill traversal, choose `walk` or `stairs` and add `-PnaturalSeconds=90` to give
+slower clients time to finish the descent.
 Use `-PcinematicShots=FLY_THROUGH,TRAVERSE` to restrict a recording to selected moves.
 Recordings bypass still-capture holds in the test fixture so the camera keeps moving.
 

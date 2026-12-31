@@ -35,9 +35,10 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
         configure(context);
         String capture = System.getProperty("afkcinematics.test.capture");
         String scene = System.getProperty("afkcinematics.test.scene", "forest");
+        int duration = Math.clamp(Integer.getInteger("afkcinematics.test.naturalSeconds", 40), 40, 3600);
         if (capture != null && !capture.matches("[a-z0-9-]+")) throw new IllegalArgumentException("Invalid capture label");
         if (capture != null && (scene.equals("walk") || scene.equals("stairs"))) {
-            TraversalCapture.run(context, capture, scene.equals("stairs"));
+            TraversalCapture.run(context, capture, scene.equals("stairs"), duration);
             return;
         }
         if (capture != null && (scene.equals("boat") || scene.equals("flight"))) {
@@ -159,7 +160,6 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
                     manual(context);
                 } else start(context);
                 context.waitFor(client -> AfkCinematics.showing() && (fishing || playerView || AfkCinematics.scenery()), 200);
-                int duration = Math.clamp(Integer.getInteger("afkcinematics.test.naturalSeconds", 40), 40, 3600);
                 long started = System.nanoTime();
                 long lastReveal = started;
                 Shot previousShot = context.computeOnClient(client -> revealedShot);
