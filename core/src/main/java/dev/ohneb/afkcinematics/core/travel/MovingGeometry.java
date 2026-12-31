@@ -255,8 +255,8 @@ public final class MovingGeometry implements Geometry {
         if (point == null) return null;
         double reach = point.distance(target);
         extension = Math.min(1, reach / distance);
-        if (activity.travel() && style != null && style.travelOnly() && !style.fixedTravel()) {
-            focus = lead.tracking(route, point, focus);
+        if (activity.travel() && style != null && style.travelOnly()) {
+            focus = style.fixedTravel() ? lead.recoveredPan(route, elapsed, cut) : lead.tracking(route, point, focus);
         }
         Vec aim = target.lerp(focus, activity.travel() ? Math.min(1, reach / 3) : extension);
         if (activity.travel()) aim = projection.frame(point, target, aim, framingWidth(point), bodyHeight);

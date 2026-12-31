@@ -7,7 +7,7 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 /** Smooth travel velocity for framing and short predictions, independent of the player's look. */
 final class TravelLead {
     private final double strength;
-    private Vec velocity = Vec.ZERO;
+    private Vec velocity = Vec.ZERO, panVelocity;
 
     TravelLead(CinematicConfig.Motion motion) {
         strength = switch (motion) {
@@ -17,7 +17,10 @@ final class TravelLead {
         };
     }
 
-    void reset() { velocity = Vec.ZERO; }
+    void reset() {
+        velocity = Vec.ZERO;
+        panVelocity = null;
+    }
 
     void measure(Vec movement, double seconds) {
         if (seconds <= 0) return;
@@ -64,6 +67,18 @@ final class TravelLead {
         double span = arm * .2;
         double reach = arm * .4 + span * extra / Math.hypot(span, extra);
         return lead.scale(reach / length);
+    }
+
+    /** After a pan expires, compensate for tracking lag without chasing every stride. */
+    Vec recoveredPan(TravelRoute route, double seconds, boolean cut) {
+        if (cut || panVelocity == null) panVelocity = velocity;
+        else {
+            // Catch up quickly on launch, then ease the response at cruising speed.
+            double response = Math.min(5, 1.5 + velocity.distance(panVelocity) * .2);
+            panVelocity = panVelocity.lerp(velocity, -Math.expm1(-seconds * response));
+        }
+        double lag = FollowMotion.lag(route.activity().walking());
+        return route.origin().add(new Vec(panVelocity.x() * lag, 0, panVelocity.z() * lag));
     }
 
     Vec planted(TravelRoute route) {

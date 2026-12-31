@@ -169,6 +169,25 @@ class TravelPanTest {
         }
     }
 
+    @Test void trackingAfterAPanDoesNotRockWithEachChangeInCruisingSpeed() {
+        var rig = planted(new World(), Shot.Type.PASS_BY, Scene.Kind.FLIGHT);
+        Pose local = Pose.lookingAt(new Vec(12, 2.5, 5), Vec.ZERO);
+        double z = 0, left = 180, right = -180;
+        for (int tick = 0; tick <= 120; tick++) {
+            // Repeat a modest change of speed on a straight flight after the pan expires.
+            if (tick > 0) z += (25 + 2 * Math.sin(tick * Math.PI * .15)) / 20;
+            assertTrue(rig.follow(new Vec(0, 0, z), tick * 50_000_000L, false, false));
+            Pose view = rig.apply(local, Vec.ZERO, 1, false);
+            assertNotNull(view);
+            if (tick >= 60) {
+                left = Math.min(left, view.yaw());
+                right = Math.max(right, view.yaw());
+            }
+        }
+        assertEquals(2, rig.cuts());
+        assertTrue(right - left < .5, "Steady flight rocked the camera by " + (right - left) + " degrees");
+    }
+
     @Test void aLostViewNeverCommitsAnObstructedRecovery() {
         var world = new World();
         var rig = planted(world, Shot.Type.PASS_BY, Scene.Kind.FLIGHT);

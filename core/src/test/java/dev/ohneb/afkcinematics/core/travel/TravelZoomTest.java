@@ -121,6 +121,7 @@ class TravelZoomTest {
                 config, rig, new Random(3), Scene.Kind.FLIGHT);
             Vec rider = Vec.ZERO;
             int take = 0;
+            Pose beforeZoom = null;
             for (int tick = 0; tick <= 120; tick++) {
                 long now = tick * 50_000_000L;
                 double fov = tick < 20 ? 70 : 30;
@@ -140,6 +141,12 @@ class TravelZoomTest {
                 if (tick == 19) {
                     take = session.take();
                     assertTrue(take > 1, "The prepared successor never took over");
+                    beforeZoom = view;
+                }
+                if (tick == 20) {
+                    // The course is still straight on the first frame with the narrower lens.
+                    double turn = Math.IEEEremainder(view.yaw() - beforeZoom.yaw(), 360);
+                    assertTrue(Math.abs(turn) < 1, "Zoom snapped the tracking pan by " + turn + " degrees");
                 }
                 if (tick >= 20) assertEquals(take, session.take());
                 assertTrue(rig.projection().fits(view, rider, .6, 1, 1), "Body cropped at tick " + tick);
