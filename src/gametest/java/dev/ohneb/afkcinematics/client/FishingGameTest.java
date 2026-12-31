@@ -129,14 +129,25 @@ public final class FishingGameTest implements FabricClientGameTest {
             screenshot(context, "fishing-bite");
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,
                 "A bite triggered automatic reeling"));
-            var track = context.computeOnClient(client -> ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current());
+            var track = context.computeOnClient(client -> {
+                require(AfkCinematics.showing(), "The fishing shot ended before the reel");
+                require(CinematicMusic.manages(), "The camera lost its track before reeling");
+                return ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current();
+            });
             float trackVolume = context.computeOnClient(client -> track.getVolume());
+            long reelStarted = System.nanoTime();
             click(context);
             context.waitFor(client -> client.player.fishing == null && !AfkCinematics.ownsCamera(), 40);
             context.waitTicks(30);
-            context.runOnClient(client -> require(CinematicMusic.manages()
-                && ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track
-                && track.getVolume() + .001F >= trackVolume, "Reeling faded or restarted the track before another cast"));
+            context.runOnClient(client -> {
+                long elapsed = (System.nanoTime() - reelStarted) / 1_000_000;
+                var music = (dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager();
+                require(CinematicMusic.manages(), "Lost ownership " + elapsed + " ms after reeling, active="
+                    + client.getSoundManager().isActive(track) + ", volume=" + track.getVolume());
+                require(music.afkCinematics$current() == track, "Reeling restarted the track after " + elapsed + " ms");
+                require(track.getVolume() + .001F >= trackVolume, "Reeling changed volume from " + trackVolume
+                    + " to " + track.getVolume() + " after " + elapsed + " ms");
+            });
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing == null,
                 "The real reel action did not reach the server"));
 
