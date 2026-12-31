@@ -59,6 +59,8 @@ final class FishingSearch {
         history.prioritize(types);
     }
 
+    ShotPlanner.Plan bestClearView() { return best; }
+
     boolean exhausted() { return bobber == null || attempt >= types.size() * VIEWS; }
 
     ShotPlanner.Plan next(Geometry geometry) {
@@ -79,6 +81,11 @@ final class FishingSearch {
             if (score > bestScore) { best = candidate; bestScore = score; }
         }
         return view == VIEWS - 1 ? best : null;
+    }
+
+    /** Next may arrive between ticks. Use the same history order as ordinary planning. */
+    ShotPlanner.Plan recoverNext(Geometry geometry, Projection liveLens) {
+        return recover(types.getFirst(), geometry, liveLens);
     }
 
     /** A resize or large change of cast can invalidate a shot after the last tick.

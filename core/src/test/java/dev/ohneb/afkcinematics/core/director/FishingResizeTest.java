@@ -90,14 +90,50 @@ class FishingResizeTest {
         assertEquals(Shot.Type.CAST_LINE, session.type());
     }
 
+    private static Shore narrowBank() {
+        return new Shore() {
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return !blocked && Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < 8;
+            }
+        };
+    }
+
+    @Test void nextCanEscapeAConstrictedBankBeforeTheFirstPlanningTick() {
+        var session = twoAngles(narrowBank(), CinematicConfig.Transition.CUT);
+        session.nextShot();
+        session.viewport(70, NARROW, true, .6, 1.3);
+        assertFramed(session.frame(2 * TICK + 1), NARROW, FLOAT);
+        assertEquals(2, session.take());
+        assertEquals(Shot.Type.CAST_LINE, session.type());
+    }
+
+    @Test void anUnfinishedNextSearchCanRescueTheCastAfterAResize() {
+        for (boolean blocked : new boolean[]{false, true}) {
+            var bank = narrowBank();
+            var session = twoAngles(bank, CinematicConfig.Transition.CUT);
+            session.nextShot();
+            session.tick(3 * TICK);
+            assertNotNull(session.frame(3 * TICK));
+            session.tick(4 * TICK); // Four of the six shoulder views have been compared.
+            assertEquals(Shot.Type.ANGLER, session.type());
+            session.viewport(70, NARROW, true, .6, 1.3);
+            bank.blocked = blocked;
+            Pose pose = session.frame(4 * TICK);
+            if (blocked) {
+                assertNull(pose, "The partial result bypassed cut-time terrain validation");
+                assertTrue(session.ended());
+                assertEquals(1, session.take());
+            } else {
+                assertFramed(pose, NARROW, FLOAT);
+                assertEquals(2, session.take());
+                assertEquals(Shot.Type.CAST_LINE, session.type());
+            }
+        }
+    }
+
     @Test void aDueNextShotTakesPrecedenceOverRepairingTheOutgoingView() {
         for (var transition : CinematicConfig.Transition.values()) {
-            var bank = new Shore() {
-                @Override public boolean clear(Vec from, Vec to, double margin) {
-                    return Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < 8;
-                }
-            };
-            var session = twoAngles(bank, transition);
+            var session = twoAngles(narrowBank(), transition);
             session.nextShot();
             for (int tick = 3; tick <= 5; tick++) {
                 long time = tick * TICK;

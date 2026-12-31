@@ -155,6 +155,7 @@ public final class CinematicSession {
     private Pose correctView(Shot adjusted, long time, boolean fading) {
         // A correction between ticks can arrive before Next has a plan to commit.
         boolean requestedNext = advance == Advance.NEXT;
+        if (requestedNext && fishingView() && advanceFishing(time, fading)) return current;
         boolean corrected = fishingView()
             ? recoverFishing(adjusted.type(), time, fading)
             : commit(new ShotPlanner.Plan(adjusted, scene), time, fading);
@@ -174,6 +175,15 @@ public final class CinematicSession {
         if (geometry instanceof MovingGeometry rig) return rig.projection();
         if (viewport != null) return viewport.lens();
         return Projection.perspective(config.fieldOfView(geometry.baseFov()), 16.0 / 9, config.letterbox);
+    }
+
+    private boolean advanceFishing(long time, boolean fading) {
+        var candidate = pending == null ? null : pending.fishingCandidate();
+        if (candidate != null)
+            return geometry.available(candidate.scene(), candidate.shot().start()) && commit(candidate, time, fading);
+        var search = new FishingSearch(subject, fishingTarget, config, history, random);
+        var next = search.recoverNext(geometry, fishingLens());
+        return next != null && begin(next, next.shot(), time, fading);
     }
 
     private boolean recoverFishing(Shot.Type type, long time, boolean fading) {

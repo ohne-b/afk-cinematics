@@ -116,6 +116,9 @@ final class ShotPlanner {
             prepared.add(scenery.bestClearView());
     }
 
+    /** A resize can force a cut before all six fishing angles have been compared. */
+    Plan fishingCandidate() { return fishing == null ? null : fishing.bestClearView(); }
+
     boolean ready() { return !prepared.isEmpty(); }
     Plan takePrepared() { return prepared.remove(); }
 
