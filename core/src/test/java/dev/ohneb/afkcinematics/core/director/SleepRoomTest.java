@@ -106,7 +106,7 @@ class SleepRoomTest {
                     world.paths = 0;
                     var planner = new ShotPlanner(BED, new Pose(BED, 0, 0), 90, config, new ShotHistory(),
                         new Random(seed), Scene.Kind.SLEEP, null);
-                    planner.prepare(world, .05);
+                    planner.prepare(world, .05, 12);
                     assertTrue(planner.ready());
                     assertTrue(world.paths <= 2);
                     var plan = planner.takePrepared();

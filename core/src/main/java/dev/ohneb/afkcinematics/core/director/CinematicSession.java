@@ -79,7 +79,10 @@ public final class CinematicSession {
             if (time < retryAt || !needsPlan(time)) return;
             pending = new ShotPlanner(subject, entry, bearing, config, history, random, activity, fishingTarget);
         }
-        pending.prepare(geometry, tickSeconds);
+        double remaining = (handoff - time) / 1e9;
+        // Entry and Next can cut immediately, but have no scheduled deadline.
+        if (shot == null || advance == Advance.NEXT) remaining += config.pace.minimumSeconds;
+        pending.prepare(geometry, tickSeconds, Math.max(0, remaining));
         if (!pending.ready() && pending.exhausted()) {
             if (shot != null && adaptiveTravel()) deferTravel(time);
             else if (shot == null || time >= handoff) end();

@@ -91,12 +91,20 @@ final class ShotPlanner {
     }
 
     /** A live animal can leave between preparation and rendering. Budget a normal view as a backup. */
-    void prepare(Geometry geometry, double tickSeconds) {
+    void prepare(Geometry geometry, double tickSeconds, double remainingSeconds) {
         if (ready() && prepared.getLast().scene().animal() == null) return;
         int budget = stepsPerTick(config, tickSeconds);
-        // Even a perfect first move normally needs every probe plus one check.
-        shortOnTime = !history.empty() && (Scene.PROBES + WILDLIFE_PROBES + 1) * tickSeconds
-            > config.pace.minimumSeconds * budget;
+        // Include this tick. Once the preferred subject has had a chance, reserve
+        // time for the alternative without throwing away any unchecked angles.
+        int stepsLeft = budget * (1 + (int)(remainingSeconds / tickSeconds));
+        if (subjects.size() == 2) {
+            boolean needLandscape = subjects.peek() == Subject.PLAYER && playerMoves != null
+                && stepsLeft <= ScenerySearch.STEPS;
+            // Spend at most one tick on a late player fallback, then finish the terrain probes.
+            boolean needPlayer = scenery != null && playerMoves == null && stepsLeft <= 2 * budget;
+            if (needLandscape || needPlayer) subjects.addLast(subjects.removeFirst());
+        }
+        shortOnTime = !history.empty() && stepsLeft <= Scene.PROBES + WILDLIFE_PROBES + 1;
         for (int step = 0; step < budget && !exhausted(); step++) {
             Plan plan = next(geometry);
             if (plan == null) continue;

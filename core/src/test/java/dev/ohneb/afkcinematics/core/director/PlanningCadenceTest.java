@@ -63,6 +63,58 @@ class PlanningCadenceTest {
         }
     }
 
+    @Test void mixedSearchMakesTimeForAClearLandscapeWhenEveryPlayerAngleIsBlocked() {
+        for (long step : new long[]{900_000_000L, 500_000_000L, 250_000_000L, 100_000_000L}) {
+            var world = new Landscape() {
+                int attempts;
+                @Override public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
+                    probes++;
+                    return probe == 0 ? RIDGE : null;
+                }
+                @Override public boolean valid(Shot shot, Vec entry, Vec... subjects) {
+                    attempts++;
+                    return shot.focusStart().y() > 2;
+                }
+            };
+            var config = new CinematicConfig();
+            config.pace = CinematicConfig.Pace.QUICK;
+            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
+            Pose last = null;
+            int take = 0;
+            for (long now = 0; now < 120_000_000_000L; now += step) {
+                int before = world.attempts + world.probes;
+                session.tick(now);
+                assertTrue(world.attempts + world.probes - before <= 8);
+                Pose pose = session.frame(now);
+                assertFalse(session.ended());
+                if (pose != null && session.take() == take && session.type() != Shot.Type.STILL)
+                    assertNotEquals(last, pose, "Frozen " + session.type() + " at " + now + " with tick " + step);
+                last = pose;
+                take = session.take();
+            }
+            assertTrue(take >= 10, "Too few Quick takes with tick " + step);
+            assertTrue(world.attempts > take * 3, "Never tried the obstructed player");
+        }
+    }
+
+    @Test void aLatePlayerFallbackCannotStrandTheLastLandscapeProbe() {
+        var world = new Landscape() {
+            int rejected;
+            @Override public boolean valid(Shot shot, Vec entry, Vec... subjects) {
+                if (shot.focusStart().y() > 2) return true;
+                rejected++;
+                return false;
+            }
+        };
+        var config = new CinematicConfig();
+        config.playerShare = 0;
+        var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, new ShotHistory(), new Random(2));
+        for (int tick = 0; tick < 10 && !planner.ready(); tick++) planner.prepare(world, .9, 0);
+        assertTrue(world.rejected > 0 && world.rejected <= 8);
+        assertEquals(Scene.PROBES, world.probes);
+        assertSame(RIDGE, planner.takePrepared().scene());
+    }
+
     @Test void aBlockedEarlyAngleDoesNotDiscardTheLastTerrainProbes() {
         var clearing = new Scene(new Vec(15, 2, 0), new Vec(15, 3, -6), Scene.Kind.LANDSCAPE, 8);
         var world = new Landscape() {
@@ -85,7 +137,7 @@ class PlanningCadenceTest {
         config.subject = CinematicConfig.Subject.SCENERY;
         config.pace = CinematicConfig.Pace.QUICK;
         var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, history, new Random(2));
-        for (int tick = 0; tick < 10 && !planner.ready(); tick++) planner.prepare(world, .9);
+        for (int tick = 0; tick < 10 && !planner.ready(); tick++) planner.prepare(world, .9, Math.max(0, 6 - tick * .9));
         assertTrue(world.blocked > 0);
         assertEquals(Scene.PROBES, world.probes);
         assertSame(clearing, planner.takePrepared().scene());
