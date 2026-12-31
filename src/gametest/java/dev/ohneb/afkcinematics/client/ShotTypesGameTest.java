@@ -101,13 +101,13 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
             start(context);
             context.waitTicks(440);
             double travel = 0;
-            double previousYaw = pose(context).yaw();
+            PanSample previous = samplePan(context);
             for (int tick = 0; tick < 180; tick++) {
-                context.runOnClient(client -> require(AfkCinematics.showing(), "Repeated panorama stopped"));
                 context.waitTicks(1);
-                double yaw = pose(context).yaw();
-                travel += Math.abs(Math.IEEEremainder(yaw - previousYaw, 360));
-                previousYaw = yaw;
+                PanSample current = samplePan(context);
+                if (current.cut() == previous.cut())
+                    travel += Math.abs(Math.IEEEremainder(current.yaw() - previous.yaw(), 360));
+                previous = current;
             }
             require(travel > 0.5, "Repeated panorama became a still shot");
             samples.add("repeated_pan_degrees," + travel);
@@ -122,6 +122,15 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private record PanSample(long cut, double yaw) { }
+
+    private static PanSample samplePan(ClientGameTestContext context) {
+        return context.computeOnClient(client -> {
+            require(AfkCinematics.showing(), "Repeated panorama stopped");
+            return new PanSample(AfkCinematics.cameraCut(), camera(client).yRot());
+        });
     }
 
     private static Pose pose(ClientGameTestContext context) {
