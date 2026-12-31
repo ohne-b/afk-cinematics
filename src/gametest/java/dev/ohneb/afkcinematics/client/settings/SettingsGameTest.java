@@ -6,7 +6,7 @@ import dev.ohneb.afkcinematics.client.CinematicMusic;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import dev.ohneb.afkcinematics.core.config.ConfigStore;
-import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;

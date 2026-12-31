@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
 //? if >=1.21.9 && <26.3 {

@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.compat;
 
 import dev.ohneb.afkcinematics.client.CameraAudio;
 import net.minecraft.tags.TagKey;

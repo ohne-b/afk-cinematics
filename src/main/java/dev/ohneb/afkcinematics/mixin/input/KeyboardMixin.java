@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;

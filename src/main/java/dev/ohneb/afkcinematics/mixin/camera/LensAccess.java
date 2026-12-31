@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.camera;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;

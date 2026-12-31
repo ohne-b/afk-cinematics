@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.hud;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.ohneb.afkcinematics.client.AfkCinematics;

@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.hud;
 
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import net.minecraft.client.gui.Gui;

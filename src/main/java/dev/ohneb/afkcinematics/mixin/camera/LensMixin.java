@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.camera;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import net.minecraft.client.Camera;

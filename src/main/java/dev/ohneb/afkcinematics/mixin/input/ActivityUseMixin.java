@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.input;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;

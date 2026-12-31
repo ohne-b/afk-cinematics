@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.hud;
 
 import dev.ohneb.afkcinematics.client.CinematicOverlay;
 import net.minecraft.client.DeltaTracker;

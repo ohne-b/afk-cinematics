@@ -7,6 +7,7 @@ import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.CinematicMusic;
 import dev.ohneb.afkcinematics.client.RenderScope;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

@@ -102,7 +102,7 @@ public final class FishingGameTest implements FabricClientGameTest {
                 client.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(.1);
                 client.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MUSIC).set(.1);
                 client.getMusicManager().stopPlaying();
-                ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$delay(12000);
+                ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$delay(12000);
                 AfkCinematics.config().music = true;
             });
             context.waitFor(client -> CinematicMusic.manages(), 80);
@@ -123,13 +123,13 @@ public final class FishingGameTest implements FabricClientGameTest {
             screenshot(context, "fishing-bite");
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,
                 "A bite triggered automatic reeling"));
-            var track = context.computeOnClient(client -> ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current());
+            var track = context.computeOnClient(client -> ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current());
             float trackVolume = context.computeOnClient(client -> track.getVolume());
             click(context);
             context.waitFor(client -> client.player.fishing == null && !AfkCinematics.ownsCamera(), 40);
             context.waitTicks(30);
             context.runOnClient(client -> require(CinematicMusic.manages()
-                && ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track
+                && ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track
                 && track.getVolume() + .001F >= trackVolume, "Reeling faded or restarted the track before another cast"));
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing == null,
                 "The real reel action did not reach the server"));
@@ -137,7 +137,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             click(context);
             context.waitFor(client -> FishingActivity.hook(client.player, client.level) != null, 100);
             context.waitFor(client -> AfkCinematics.showing(), 100);
-            context.runOnClient(client -> require(((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track,
+            context.runOnClient(client -> require(((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track,
                 "Recasting restarted the fishing soundtrack"));
             context.waitTicks(20);
             context.runOnClient(client -> {

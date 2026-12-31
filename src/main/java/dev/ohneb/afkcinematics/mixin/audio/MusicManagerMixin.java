@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.audio;
 
 import dev.ohneb.afkcinematics.client.CinematicMusic;
 import net.minecraft.client.sounds.MusicManager;

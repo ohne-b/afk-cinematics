@@ -20,7 +20,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.sounds.SoundSource;
-import dev.ohneb.afkcinematics.mixin.MusicManagerAccess;
+import dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CompletableFuture;
@@ -129,14 +129,14 @@ public final class CameraGameTest implements FabricClientGameTest {
             screenshot(context, "settings");
             context.runOnClient(client -> {
                 var settings = (SettingsScreen)AfkCinematics.screen();
-                var toggleKey = ((dev.ohneb.afkcinematics.mixin.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
+                var toggleKey = ((dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
                 pressSetting(settings, net.minecraft.network.chat.Component.translatable("ohneb_afk_cinematics.toggle.binding",
                     AfkCinematics.TOGGLE.getTranslatedKeyMessage()).getString());
                 require(AfkCinematics.screen() instanceof net.minecraft.client.gui.screens.options.controls.KeyBindsScreen,
                     "Settings did not open vanilla key bindings");
                 AfkCinematics.screen().onClose();
                 require(AfkCinematics.screen() == settings, "Key bindings did not return to cinematic settings");
-                require(((dev.ohneb.afkcinematics.mixin.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key().equals(toggleKey),
+                require(((dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key().equals(toggleKey),
                     "Opening key bindings changed the cinematic binding");
                 AfkCinematics.showScreen(null);
                 AfkCinematics.config().automatic = true;
@@ -170,7 +170,7 @@ public final class CameraGameTest implements FabricClientGameTest {
                 AfkCinematics.tick();
                 require(CinematicInput.suppressed(keyboardKey(InputConstants.KEY_W)), "Inactive release lost input protection");
                 focused = true;
-                var toggle = ((dev.ohneb.afkcinematics.mixin.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
+                var toggle = ((dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess)AfkCinematics.TOGGLE).afkCinematics$key();
                 CinematicInput.handle(toggle, InputConstants.PRESS, false);
                 CinematicInput.handle(toggle, InputConstants.RELEASE, false);
                 require(!AfkCinematics.ownsCamera() && !AfkCinematics.manualControl(), "Toggle did not end manual mode");

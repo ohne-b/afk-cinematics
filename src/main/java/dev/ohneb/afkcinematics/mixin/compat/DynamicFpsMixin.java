@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.compat;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import org.spongepowered.asm.mixin.Mixin;

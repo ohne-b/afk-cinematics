@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.mixin;
+package dev.ohneb.afkcinematics.mixin.camera;
 
 //? if >=1.21.5 {
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;

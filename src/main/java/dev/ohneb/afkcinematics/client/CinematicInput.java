@@ -2,7 +2,7 @@ package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.input.InputState;
-import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 //? if >=1.21.9 {
@@ -51,7 +51,7 @@ public final class CinematicInput {
         *///?} else if >=1.21.9 {
         client.openChatScreen(commandChat ? ChatComponent.ChatMethod.COMMAND : ChatComponent.ChatMethod.MESSAGE);
         //?} else {
-        /*((dev.ohneb.afkcinematics.mixin.ChatAccess)client).afkCinematics$chat(commandChat ? "/" : "");
+        /*((dev.ohneb.afkcinematics.mixin.input.ChatAccess)client).afkCinematics$chat(commandChat ? "/" : "");
         *///?}
     }
 
