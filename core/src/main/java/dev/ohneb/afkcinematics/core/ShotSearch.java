@@ -13,6 +13,7 @@ public final class ShotSearch {
     private static final List<Double> PLAYER_DISTANCES = List.of(7.0, 10.0, 14.0);
 
     private final Scene scene;
+    private final Vec facing;
     private final CinematicConfig config;
     private final List<Shot.Type> types;
     private final List<Vec> offsets = new ArrayList<>();
@@ -26,6 +27,7 @@ public final class ShotSearch {
 
     ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random, double baseFov) {
         this.scene = scene;
+        facing = new Vec(0, 0, 1).rotateY(bearing);
         distanceScale = scene.scenery() ? 1 : Projection.distanceScale(config.fieldOfView(baseFov));
         this.config = config;
         closeDistance = scene.scenery() ? 0 : PlayerFraming.closeDistance(config, baseFov);
@@ -63,16 +65,29 @@ public final class ShotSearch {
 
     void prioritize(ShotHistory history) {
         history.prioritize(types);
-        if (scene.scenery()) return;
-        // Compare whole compositions. Keep the last ring in reserve for cramped rooms.
+        if (scene.scenery()) {
+            // Retain a terrain-selected view unless it looks too much like a recent take.
+            // A single usable landmark can still be filmed from more than one direction.
+            if (penalty(offsets.getFirst(), history) >= 5) varyAngles(offsets, history);
+            return;
+        }
+        // Keep the last ring in reserve for cramped rooms. Prefer a three-quarter view of
+        // the face on entry, then vary both angle and distance.
         var wide = offsets.subList(0, offsets.size() - PLAYER_ANGLES.size());
-        // Open on a readable full-body view, then vary both angle and distance.
-        if (history.empty()) wide.sort(Comparator.comparingLong(offset -> Math.round(offset.length())));
-        // Group the 0–10 similarity penalty into five ranks so close alternatives stay shuffled.
-        else wide.sort(Comparator.comparingLong(offset -> {
-            Vec eye = scene.focus().add(offset.scale(distanceScale));
-            return Math.round(history.viewPenalty(Pose.lookingAt(eye, scene.focus()), false) / 2.5);
-        }));
+        if (history.empty()) {
+            wide.sort(Comparator.comparingLong((Vec offset) -> Math.round(offset.length()))
+                .thenComparing(offset -> offset.dot(facing) < 0));
+        } else varyAngles(wide, history);
+    }
+
+    private void varyAngles(List<Vec> views, ShotHistory history) {
+        // Group the 0–10 similarity penalty so equally good alternatives remain shuffled.
+        views.sort(Comparator.comparingLong(offset -> Math.round(penalty(offset, history) / 2.5)));
+    }
+
+    private double penalty(Vec offset, ShotHistory history) {
+        Vec eye = scene.focus().add(offset.scale(distanceScale));
+        return history.viewPenalty(Pose.lookingAt(eye, scene.focus()), scene.scenery());
     }
 
     static int playerAttempts(CinematicConfig config) {

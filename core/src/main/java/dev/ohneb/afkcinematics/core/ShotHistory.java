@@ -9,7 +9,8 @@ import java.util.Random;
 /** Remembers started takes, so failed candidates never spend the sequence's variety. */
 final class ShotHistory {
     private static final int RECENT_VIEWS = 12;
-    private record Take(Scene scene, Shot.Type type, Pose view) { }
+    private record Take(Scene scene, Shot.Type type, Pose opening, Pose exit) { }
+    private enum Movement { LATERAL, DEPTH, HEIGHT, TRIPOD, OTHER }
     private final List<Take> takes = new ArrayList<>();
     private final EnumMap<Shot.Type, Integer> lastRound = new EnumMap<>(Shot.Type.class);
     private int total, round, lastAnimal = -2;
@@ -24,7 +25,7 @@ final class ShotHistory {
         // A repeat starts a new round. Moves skipped by terrain keep their priority.
         if (lastRound.getOrDefault(shot.type(), -1) == round) round++;
         lastRound.put(shot.type(), round);
-        takes.add(new Take(scene, shot.type(), shot.sample(0)));
+        takes.add(new Take(scene, shot.type(), shot.sample(0), shot.sample(shot.duration())));
         if (takes.size() > RECENT_VIEWS) takes.removeFirst();
     }
 
@@ -32,12 +33,26 @@ final class ShotHistory {
     boolean wildlifeReady() { return total >= 3 && total - lastAnimal >= 5; }
     String lastSpecies() { return lastSpecies; }
     Shot.Type lastType() { return empty() ? null : takes.getLast().type(); }
-    Pose lastView() { return empty() ? null : takes.getLast().view(); }
+    Pose lastView() { return empty() ? null : takes.getLast().opening(); }
 
-    /** Sort by round so the order of equally recent moves stays shuffled. */
+    /** Preserve each move's turn. Between equally fresh choices, vary the dominant motion. */
     void prioritize(List<Shot.Type> moves) {
         Shot.Type last = lastType();
-        moves.sort(Comparator.comparingInt(type -> type == last ? Integer.MAX_VALUE : lastRound.getOrDefault(type, -1)));
+        if (last == null) return;
+        Movement previous = movement(last);
+        moves.sort(Comparator.comparingInt((Shot.Type type) ->
+            type == last ? Integer.MAX_VALUE : lastRound.getOrDefault(type, -1))
+            .thenComparing(type -> previous != Movement.OTHER && movement(type) == previous));
+    }
+
+    private static Movement movement(Shot.Type type) {
+        return switch (type) {
+            case ARC, DRIFT, LOW_PASS, TRAVERSE -> Movement.LATERAL;
+            case DOLLY, FLYOVER, FLY_THROUGH, DIAGONAL_GLIDE, PULL_AWAY -> Movement.DEPTH;
+            case CRANE, OVERHEAD, REVEAL, RISING_PASS, DESCENDING_PASS -> Movement.HEIGHT;
+            case PAN, STILL -> Movement.TRIPOD;
+            default -> Movement.OTHER;
+        };
     }
 
     boolean sceneryFirst(int playerShare, Random random) {
@@ -59,12 +74,17 @@ final class ShotHistory {
         for (int i = 0; i < takes.size(); i++) {
             Take take = takes.get(i);
             if (take.scene().scenery() != scenery) continue;
-            Pose previous = take.view();
-            double turn = Math.hypot(Math.IEEEremainder(view.yaw() - previous.yaw(), 360), view.pitch() - previous.pitch());
-            double likeness = Math.max(0, 1 - view.position().distance(previous.position()) / 16)
-                * Math.max(0, 1 - turn / 90);
+            // Reject a jump cut back to the departing composition even when the previous
+            // take started far away. The next search usually begins before the actual cut.
+            double likeness = Math.max(similarity(view, take.opening()), similarity(view, take.exit()));
             penalty = Math.max(penalty, 10 * likeness * (i + 1) / takes.size());
         }
         return penalty;
+    }
+
+    private static double similarity(Pose a, Pose b) {
+        double heading = Math.IEEEremainder(a.yaw() - b.yaw(), 360);
+        double turn = Math.hypot(heading, a.pitch() - b.pitch());
+        return Math.max(0, 1 - a.position().distance(b.position()) / 16) * Math.max(0, 1 - turn / 90);
     }
 }
