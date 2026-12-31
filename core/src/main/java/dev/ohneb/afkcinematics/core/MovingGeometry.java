@@ -181,14 +181,19 @@ public final class MovingGeometry implements Geometry {
         boolean cut = route.from() == null;
         Vec delta = previous == null ? Vec.ZERO : origin.subtract(previous.origin);
         Vec carried = cut ? desired : route.from().add(delta);
-        if (activity.travel()) desired = steering.steer(route, desired, carried, delta, elapsed);
+        boolean direct = false;
+        if (activity.travel()) {
+            var goal = steering.steer(route, desired, carried, delta, elapsed);
+            desired = goal.point();
+            direct = goal.direct();
+        }
         Vec offset = desired.subtract(target);
         double distance = offset.length();
         if (distance <= .001) return null;
         double maximum = cut || activity.travel() ? distance : Math.min(distance, extension * distance + elapsed * 2);
-        Vec point = route.closestClear(offset.scale(1 / distance), maximum);
+        Vec point = direct ? desired : route.closestClear(offset.scale(1 / distance), maximum);
         if (point == null) return null;
-        if (!cut) {
+        if (!cut && !direct) {
             double movement = activity.travel() ? delta.length() : target.distance(previous.target);
             Vec step = steering.advance(route, carried, point, movement, elapsed);
             cut = step == null;
@@ -216,7 +221,7 @@ public final class MovingGeometry implements Geometry {
         for (int angle : REAR_ANGLES) {
             if (angle != 0 && !cropped) break;
             Vec rear = origin.add(arm.rotateY(angle));
-            if (!route.usable(rear, .15) || !world.visible(rear, body)
+            if (!route.usable(rear, .15) || !route.bodyVisible(rear, body)
                 || !fits(Pose.lookingAt(rear, target), target, 1)) continue;
             steering.recover(rear.subtract(origin));
             return rear;

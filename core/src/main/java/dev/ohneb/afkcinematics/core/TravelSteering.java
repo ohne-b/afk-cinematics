@@ -2,6 +2,9 @@ package dev.ohneb.afkcinematics.core;
 
 /** Keeps a clear route between frames and eases the camera arm around corners. */
 final class TravelSteering {
+    /** Direct goals already passed the full clearance, subject and connecting sweep checks this frame. */
+    record Goal(Vec point, boolean direct) { }
+
     private final CameraCourse course;
     private Vec adjustmentVelocity = Vec.ZERO;
     private Vec avoidance;
@@ -22,7 +25,7 @@ final class TravelSteering {
         clearSeconds = searchSeconds = 0;
     }
 
-    Vec steer(TravelRoute route, Vec desired, Vec carried, Vec movement, double elapsed) {
+    Goal steer(TravelRoute route, Vec desired, Vec carried, Vec movement, double elapsed) {
         Vec origin = route.origin();
         // Start steering a broadside view before heading lag carries it past the rider.
         if (!course.turning() && route.inFront(desired, origin))
@@ -31,24 +34,28 @@ final class TravelSteering {
         ahead = new Vec(ahead.x(), 0, ahead.z());
         if (ahead.length() > 4) ahead = ahead.scale(4 / ahead.length());
         Vec body = route.lowerBody();
-        boolean preferred = route.usable(desired, .15) && route.world().visible(desired, body)
-            && route.forecast(desired, ahead) && route.connected(desired);
+        // An unchanged camera arm needs no shortening or spring step. Check its
+        // actual destination with the full margin before accepting it directly.
+        boolean aligned = adjustmentVelocity.equals(Vec.ZERO) && carried.distance(desired) < 1e-8;
+        double margin = aligned ? route.clearance() : .15;
+        boolean clear = route.usable(desired, margin);
+        boolean preferred = (clear || margin > .15 && route.usable(desired, .15))
+            && route.bodyVisible(desired, body) && route.forecast(desired, ahead) && route.connected(desired);
         clearSeconds = preferred ? clearSeconds + elapsed : 0;
         if (preferred && (avoidance == null || clearSeconds >= .65)) {
             avoidance = null;
-            return desired;
+            return new Goal(desired, aligned && clear);
         }
         if (avoidance != null) {
             Vec retained = origin.add(avoidance.rotateY(course.heading()));
             searchSeconds += elapsed;
-            if (route.usable(retained, 0) && route.world().visible(retained, body)
-                && (searchSeconds < .15 || route.forecast(retained, ahead))) return retained;
+            if (route.usable(retained, 0) && route.bodyVisible(retained, body)
+                && (searchSeconds < .15 || route.forecast(retained, ahead))) return new Goal(retained, false);
         }
         searchSeconds = 0;
         Vec best = route.avoid(desired, carried, ahead, body);
-        if (best == null) return desired;
-        avoidance = best.subtract(origin).rotateY(-course.heading());
-        return best;
+        if (best != null) avoidance = best.subtract(origin).rotateY(-course.heading());
+        return new Goal(best == null ? desired : best, false);
     }
 
     Vec advance(TravelRoute route, Vec carried, Vec point, double movement, double elapsed) {

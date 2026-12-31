@@ -18,10 +18,14 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
             && world.visible(point, target, activity.walking() ? 0 : margin);
     }
 
+    // Called after usable() has already tested the sightline to the live target.
+    boolean bodyVisible(Vec point, Vec body) { return body.equals(target) || world.visible(point, body); }
+
     boolean connected(Vec point) { return from == null || world.clear(from, point); }
 
     boolean forecast(Vec point, Vec ahead) {
         // A trunk can miss the camera yet cross the view. These are preferences for steering.
+        if (ahead.length() == 0) return world.clear(point, point, .15) && world.visible(point, target, .15);
         Vec halfway = ahead.scale(.5);
         return world.clear(point, point.add(ahead), .15)
             && world.visible(point.add(halfway), target.add(halfway), .15)
@@ -69,14 +73,16 @@ record TravelRoute(Geometry world, Vec target, Vec origin, Vec from, double bear
         double deviation = point.distance(desired), change = point.distance(carried);
         double score = deviation * deviation + change * change * .5;
         if (score >= best || !usable(point, .15)) return Double.POSITIVE_INFINITY;
-        if (!world.visible(point, body)) score += 64;
+        if (!bodyVisible(point, body)) score += 64;
         if (score < best && !forecast(point, ahead)) score += 256;
         if (score < best && !connected(point)) score += 256;
         return score;
     }
 
+    double clearance() { return activity.walking() ? .15 : .3; }
+
     Vec closestClear(Vec direction, double maximum) {
-        Vec point = nearby(direction, maximum, activity.walking() ? .15 : .3);
+        Vec point = nearby(direction, maximum, clearance());
         // The extra margin is optional at a corner. Camera clearance is always required.
         return point != null ? point : nearby(direction, maximum, 0);
     }
