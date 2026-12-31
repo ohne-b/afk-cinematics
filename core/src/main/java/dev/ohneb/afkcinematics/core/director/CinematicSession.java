@@ -121,6 +121,13 @@ public final class CinematicSession {
         // A wildlife view can have one ordinary backup. Check both against the live world.
         while (pending.ready()) {
             var plan = pending.takePrepared();
+            // If both angles need repair, exhaust one shared budget. Deferring a failed
+            // handoff to renderCurrent would start a second search on this same frame.
+            if (advance == Advance.NEXT && plan.scene().kind() == Scene.Kind.FISHING && fishingView()) {
+                Pose outgoing = aimAtHook(shot, scene).sample((time - shotStarted) / 1e9);
+                if (!FishingFraming.fitsLocal(outgoing, subject, fishingTarget, fishingLens()))
+                    return correctFishing(plan, time, fading);
+            }
             // WildlifeShot checks the live aim. The prepared aim may already crop the animal.
             boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
             if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
@@ -141,7 +148,7 @@ public final class CinematicSession {
             if (adjusted == null) return end();
             if (adjusted != shot) {
                 if (fading && !fade.prepare(time)) return continueShot(time, null);
-                return correctView(adjusted, time, fading);
+                return correctPlayer(adjusted, time, fading);
             }
             framed = validation.destination(shot, scene, viewport, fishingTarget);
             if (framed == null) return end();
@@ -153,21 +160,18 @@ public final class CinematicSession {
             fishingPose = framed.sample((time - shotStarted) / 1e9);
             if (!FishingFraming.fitsLocal(fishingPose, subject, fishingTarget, fishingLens())) {
                 if (fading && !fade.prepare(time)) return continueShot(time, fishingPose);
-                return correctView(shot, time, fading);
+                var partial = advance == Advance.NEXT && pending != null ? pending.fishingCandidate() : null;
+                return correctFishing(partial, time, fading);
             }
         }
         if (!waitingForCover) fade.cancel(time);
         return continueShot(time, fishingPose);
     }
 
-    private Pose correctView(Shot adjusted, long time, boolean fading) {
+    private Pose correctPlayer(Shot adjusted, long time, boolean fading) {
         // A correction between ticks can arrive before Next has a plan to commit.
         boolean requestedNext = advance == Advance.NEXT;
-        if (requestedNext && fishingView() && advanceFishing(time, fading)) return current;
-        boolean corrected = fishingView()
-            ? recoverFishing(adjusted.type(), time, fading)
-            : commit(new ShotPlanner.Plan(adjusted, scene), time, fading);
-        if (!corrected) return end();
+        if (!commit(new ShotPlanner.Plan(adjusted, scene), time, fading)) return end();
         if (requestedNext) nextShot();
         return current;
     }
@@ -185,19 +189,27 @@ public final class CinematicSession {
         return Projection.perspective(config.fieldOfView(geometry.baseFov()), 16.0 / 9, config.letterbox);
     }
 
-    private boolean advanceFishing(long time, boolean fading) {
-        var candidate = pending == null ? null : pending.fishingCandidate();
-        if (candidate != null)
-            return geometry.available(candidate.scene(), candidate.shot().start()) && commit(candidate, time, fading);
-        var search = new FishingSearch(subject, fishingTarget, config, history, random);
-        var next = search.recoverNext(geometry, fishingLens());
-        return next != null && begin(next, next.shot(), time, fading);
-    }
+    private Pose correctFishing(ShotPlanner.Plan next, long time, boolean fading) {
+        Projection lens = fishingLens();
+        int spent = 0;
+        if (next != null && geometry.available(next.scene(), next.shot().start())) {
+            Shot live = aimAtHook(next.shot(), next.scene());
+            if (FishingFraming.fitsLocal(live, subject, fishingTarget, lens)) {
+                if (validateAndBegin(next, live, time, fading)) return current;
+                spent++;
+            }
+        }
 
-    private boolean recoverFishing(Shot.Type type, long time, boolean fading) {
+        // A blocked request must leave the same outgoing correction available as
+        // a resize alone. Compare both styles with a single set of angles.
         var search = new FishingSearch(subject, fishingTarget, config, history, random);
-        var replacement = search.recover(type, geometry, fishingLens());
-        return replacement != null && begin(replacement, replacement.shot(), time, fading);
+        boolean requested = advance == Advance.NEXT;
+        Shot.Type preferred = requested ? search.preferredType() : shot.type();
+        if (next != null) preferred = next.shot().type();
+        var replacement = search.recover(preferred, requested ? shot.type() : null, geometry, lens, spent);
+        if (replacement == null || !begin(replacement, replacement.shot(), time, fading)) return end();
+        if (requested && replacement.shot().type() != preferred) nextShot();
+        return current;
     }
 
     private boolean commit(ShotPlanner.Plan plan, long time, boolean fading) {
@@ -210,9 +222,16 @@ public final class CinematicSession {
         } else if (plan.scene().kind() == Scene.Kind.FISHING) {
             if (fishingTarget == null) return false;
             candidate = aimAtHook(candidate, plan.scene());
-            if (!FishingFraming.fitsLocal(candidate, subject, fishingTarget, fishingLens()))
-                return recoverFishing(candidate.type(), time, fading);
+            if (!FishingFraming.fitsLocal(candidate, subject, fishingTarget, fishingLens())) {
+                var search = new FishingSearch(subject, fishingTarget, config, history, random);
+                var replacement = search.recover(candidate.type(), null, geometry, fishingLens(), 0);
+                return replacement != null && begin(replacement, replacement.shot(), time, fading);
+            }
         }
+        return validateAndBegin(plan, candidate, time, fading);
+    }
+
+    private boolean validateAndBegin(ShotPlanner.Plan plan, Shot candidate, long time, boolean fading) {
         Shot destination = validation.destination(candidate, plan.scene(), viewport, fishingTarget);
         return destination != null && begin(plan, destination, time, fading);
     }

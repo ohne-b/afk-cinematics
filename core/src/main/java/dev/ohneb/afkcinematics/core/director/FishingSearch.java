@@ -84,22 +84,40 @@ final class FishingSearch {
     }
 
     /** Next may arrive between ticks. Use the same history order as ordinary planning. */
-    ShotPlanner.Plan recoverNext(Geometry geometry, Projection liveLens) {
-        return recover(types.getFirst(), geometry, liveLens);
-    }
+    Shot.Type preferredType() { return types.getFirst(); }
 
     /** A resize or large change of cast can invalidate a shot after the last tick.
-     * Skip angles that cannot fit the lens before spending the two terrain probes. */
-    ShotPlanner.Plan recover(Shot.Type type, Geometry geometry, Projection liveLens) {
+     * Next gets a pair of views before spending the normal two correction probes. */
+    ShotPlanner.Plan recover(Shot.Type preferred, Shot.Type outgoing, Geometry geometry, Projection liveLens, int probes) {
         lens = liveLens;
         distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
-        int probes = 0;
-        for (int view = 0; view < VIEWS && probes < 2; view++) {
-            Shot shot = compose(type, view);
+        int view = 0;
+        while (view < VIEWS && probes < 2) {
+            Shot shot = compose(preferred, view++);
             if (shot == null) continue;
             probes++;
             var plan = checked(shot, geometry);
             if (plan != null) return plan;
+        }
+        if (outgoing == null) return null;
+
+        // A wall across the cast can block both mirrored angles. Filter out
+        // blocked endpoints before checking up to two more complete curves.
+        // Reuse the same view order for the outgoing correction. If there is
+        // no room for it either, try the as-yet unchecked requested angles.
+        probes = 0;
+        var remaining = outgoing == preferred ? List.of(preferred) : List.of(outgoing, preferred);
+        for (var type : remaining) {
+            for (int i = type == preferred ? view : 0; i < VIEWS; i++) {
+                Shot shot = compose(type, i);
+                if (shot == null) continue;
+                Scene scene = new Scene(bobber, shot.start(), Scene.Kind.FISHING, 0);
+                Geometry environment = geometry.forScene(scene);
+                if (!environment.clear(shot.start(), shot.start())
+                    || !environment.clear(shot.end(), shot.end())) continue;
+                if (environment.valid(shot, shot.start(), bobber, subject)) return new ShotPlanner.Plan(shot, scene);
+                if (++probes == 2) return null;
+            }
         }
         return null;
     }

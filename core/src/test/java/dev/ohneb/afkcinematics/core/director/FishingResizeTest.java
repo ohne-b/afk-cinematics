@@ -60,6 +60,10 @@ class FishingResizeTest {
     }
 
     private static CinematicSession twoAngles(Geometry world, CinematicConfig.Transition transition) {
+        return twoAngles(world, transition, 2);
+    }
+
+    private static CinematicSession twoAngles(Geometry world, CinematicConfig.Transition transition, int seed) {
         var moving = new MovingGeometry(world, PLAYER, 0);
         moving.framing(Scene.Kind.FISHING, true);
         moving.course(0);
@@ -68,7 +72,7 @@ class FishingResizeTest {
         config.transition = transition;
         config.letterbox = true;
         var session = new CinematicSession(PLAYER, new Pose(PLAYER, 0, 0), 0, config, moving,
-            new Random(2), Scene.Kind.FISHING, FLOAT);
+            new Random(seed), Scene.Kind.FISHING, FLOAT);
         session.viewport(70, WIDE, true, .6, 1.3);
         for (int tick = 0; tick <= 2; tick++) {
             session.tick(tick * TICK);
@@ -96,6 +100,86 @@ class FishingResizeTest {
                 return !blocked && Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < 8;
             }
         };
+    }
+
+    private static Shore rearWall() {
+        return new Shore() {
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return !blocked && Math.min(from.z(), to.z()) - margin > -5;
+            }
+        };
+    }
+
+    @Test void aBlockedShoulderViewKeepsTheSameCorrectionAndQueuesNext() {
+        var baseline = twoAngles(rearWall(), CinematicConfig.Transition.CUT, 3);
+        baseline.viewport(70, NARROW, true, .6, 1.3);
+        Pose correction = baseline.frame(2 * TICK + 1);
+        assertFramed(correction, NARROW, FLOAT);
+
+        var session = twoAngles(rearWall(), CinematicConfig.Transition.CUT, 3);
+        session.nextShot();
+        session.viewport(70, NARROW, true, .6, 1.3);
+        assertEquals(correction, session.frame(2 * TICK + 1));
+        assertEquals(2, session.take());
+        assertEquals(Shot.Type.ANGLER, session.type());
+        for (int tick = 3; tick <= 5; tick++) {
+            session.tick(tick * TICK);
+            assertFramed(session.frame(tick * TICK), NARROW, FLOAT);
+        }
+        assertEquals(3, session.take());
+        assertEquals(Shot.Type.CAST_LINE, session.type());
+    }
+
+    @Test void nextFindsAnAlternateShoulderWhenTheRearWallAndBothBanksBlockTheFirstPair() {
+        var bank = narrowBank();
+        var wall = rearWall();
+        var corner = new Shore() {
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return bank.clear(from, to, margin) && wall.clear(from, to, margin);
+            }
+        };
+        // Resize before planning, during either partial pass, or at the handoff.
+        for (int resize = 2; resize <= 5; resize++) {
+            var session = twoAngles(corner, CinematicConfig.Transition.CUT, 3);
+            session.nextShot();
+            for (int tick = 3; tick <= resize; tick++) {
+                session.tick(tick * TICK);
+                if (tick < resize) assertNotNull(session.frame(tick * TICK));
+            }
+            session.viewport(70, NARROW, true, .6, 1.3);
+            assertFramed(session.frame(resize * TICK + 1), NARROW, FLOAT);
+            assertEquals(2, session.take());
+            assertEquals(Shot.Type.CAST_LINE, session.type());
+        }
+    }
+
+    @Test void aRejectedPartialPlanCountsTowardsTheFourCurveLimit() {
+        var bank = new Shore() {
+            int paths, points;
+            @Override public boolean valid(Shot shot, Vec entry, Vec... targets) {
+                paths++;
+                return false;
+            }
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                assertEquals(from, to);
+                points++;
+                return !blocked;
+            }
+        };
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ANGLER, Shot.Type.CAST_LINE);
+        var lens = Projection.perspective(70, NARROW, true);
+        for (boolean blocked : new boolean[]{false, true}) {
+            bank.blocked = blocked;
+            for (int spent = 0; spent <= 1; spent++) {
+                var search = new FishingSearch(PLAYER, FLOAT, config, new ShotHistory(), new Random(3));
+                bank.paths = spent;
+                bank.points = 0;
+                assertNull(search.recover(Shot.Type.CAST_LINE, Shot.Type.ANGLER, bank, lens, spent));
+                assertEquals(blocked ? 2 : 4, bank.paths);
+                assertTrue(bank.points <= (blocked ? 11 : 4));
+            }
+        }
     }
 
     @Test void nextCanEscapeAConstrictedBankBeforeTheFirstPlanningTick() {
