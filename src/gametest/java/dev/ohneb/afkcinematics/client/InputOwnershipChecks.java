@@ -15,7 +15,8 @@ final class InputOwnershipChecks {
 
     static void run(ClientGameTestContext context) {
         preexistingMovement(context);
-        restoredMovement(context);
+        restoredMovement(context, false);
+        restoredMovement(context, true);
         sharedBindings(context);
         overlappingMouse(context, false);
         overlappingMouse(context, true);
@@ -48,17 +49,20 @@ final class InputOwnershipChecks {
         });
     }
 
-    private static void restoredMovement(ClientGameTestContext context) {
+    private static void restoredMovement(ClientGameTestContext context, boolean controllerHeld) {
         int forward = InputConstants.KEY_W;
         try {
             context.runOnClient(client -> {
+                AfkCinematics.stop();
                 CinematicInput.resetHeld();
                 heldKey = forward;
                 KeyMapping.setAll();
                 require(client.options.keyUp.isDown(), "Vanilla did not restore the physically held key");
             });
             manual(context);
+            if (controllerHeld) context.runOnClient(client -> client.options.keyUp.setDown(true));
             openChat(context);
+            if (controllerHeld) context.runOnClient(client -> client.options.keyUp.setDown(false));
             closeChat(context);
             context.runOnClient(client -> {
                 KeyMapping.setAll();

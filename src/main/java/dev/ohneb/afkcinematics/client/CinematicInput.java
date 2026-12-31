@@ -233,6 +233,12 @@ public final class CinematicInput {
     public static boolean suppressed(InputConstants.Key key) { return INPUT.suppressed(token(key)); }
     public static boolean retainsInput(InputConstants.Key key) { return suppressed(key) || key.equals(fishingUse) || manualControl() && INPUT.held(token(key)); }
 
+    // A positive keyboard poll can recover a press missed during a context change.
+    // A reset or a negative poll cannot replace the physical release of an owned key.
+    public static void restoredPress(InputConstants.Key key) {
+        if (gameplayKey(key) && !suppressed(key)) INPUT.press(token(key), MappedInput.held(key));
+    }
+
     private static boolean movementBinding(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         return matches(options.keyUp, key) || matches(options.keyDown, key) || matches(options.keyLeft, key)

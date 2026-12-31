@@ -2,7 +2,9 @@ package dev.ohneb.afkcinematics.mixin.input;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.MappedInput;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.ToggleKeyMapping;
@@ -21,6 +23,12 @@ public abstract class KeyMappingMixin {
     *///?}
     private static void afkCinematics$restoreBindings(Operation<Void> original) {
         MappedInput.vanillaUpdate(() -> original.call());
+    }
+
+    @WrapOperation(method = "setAll", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;setDown(Z)V"))
+    private static void afkCinematics$restoredPress(KeyMapping binding, boolean down, Operation<Void> original) {
+        if (down) CinematicInput.restoredPress(((KeyMappingAccess)binding).afkCinematics$key());
+        original.call(binding, down);
     }
 
     @WrapMethod(method = "set")
