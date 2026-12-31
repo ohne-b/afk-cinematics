@@ -28,6 +28,7 @@ public final class MappedInput {
     private static final Map<KeyMapping, InputConstants.Key> HELD_BINDINGS = new HashMap<>();
     private static final Set<InputConstants.Key> PRESSED_KEYS = new HashSet<>();
     private static final Map<KeyMapping, InputConstants.Key> PRESSED_BINDINGS = new HashMap<>();
+    private static InputConstants.Key fishingUse;
     private static int vanillaUpdates;
     private static boolean queuedWake;
 
@@ -36,11 +37,13 @@ public final class MappedInput {
     static boolean busy() { return !HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty(); }
 
     static void resetObserved() {
+        cancelFishingUse();
         PRESSED_KEYS.clear();
         PRESSED_BINDINGS.clear();
     }
 
     static void stopped() {
+        cancelFishingUse();
         queuedWake = false;
         // Manual startup and bed entry both stop the old view while gameplay controls can be held.
         if (!PRESSED_KEYS.isEmpty()) PRESSED_KEYS.removeIf(key -> !gameplayKey(key));
@@ -56,6 +59,25 @@ public final class MappedInput {
 
     static void hold(KeyMapping binding, InputConstants.Key key) {
         HELD_BINDINGS.put(binding, key);
+    }
+
+    // A rod press can lose permission before dispatch. Preserve each real source until
+    // its own release, without manufacturing a direct binding hold for a broadcast.
+    static boolean suppressObserved(KeyMapping binding, InputConstants.Key key) {
+        boolean broadcast = PRESSED_KEYS.remove(key);
+        if (broadcast) HELD_KEYS.add(key);
+        var direct = PRESSED_BINDINGS.remove(binding);
+        if (direct != null) hold(binding, direct);
+        return broadcast || direct != null;
+    }
+
+    private static void cancelFishingUse() {
+        if (fishingUse == null) return;
+        var use = Minecraft.getInstance().options.keyUse;
+        suppressObserved(use, fishingUse);
+        clearBindings(fishingUse);
+        if (!matches(use, fishingUse)) clearBinding((KeyMappingAccess)use);
+        fishingUse = null;
     }
 
     // A reset, a physical event and the setters called by a broadcast are not new controller events.
@@ -84,7 +106,9 @@ public final class MappedInput {
     }
 
     private static boolean observePress(InputConstants.Key key, boolean down) {
-        return down && vanillaUpdates == 0 && !suppressed(key) && (ownsCamera() || manualControl() || gameplayKey(key));
+        if (!down || vanillaUpdates != 0 || suppressed(key)) return false;
+        if (ownsCamera() && CinematicInput.fishingUse(key)) fishingUse = key;
+        return ownsCamera() || manualControl() || gameplayKey(key);
     }
 
     private static void blockPress(InputConstants.Key key) {
@@ -143,7 +167,10 @@ public final class MappedInput {
         queuedWake = false;
         wake |= discardClicks(options.keyDrop);
         wake |= discardClicks(options.keyAttack);
-        if (wake || !allowActivityUse()) wake |= discardClicks(options.keyUse);
+        if (wake || !allowActivityUse()) {
+            wake |= discardClicks(options.keyUse);
+            wake |= fishingUse != null && options.keyUse.isDown();
+        }
         if (wake && !chatting()) stop();
     }
 

@@ -245,7 +245,7 @@ public final class CinematicInput {
             || matches(options.keyRight, key) || matches(options.keyJump, key) || matches(options.keyShift, key) || matches(options.keySprint, key);
     }
 
-    private static boolean fishingUse(InputConstants.Key key) {
+    static boolean fishingUse(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         return !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
             && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
@@ -294,8 +294,9 @@ public final class CinematicInput {
 
     public static void blockAction(KeyMapping binding) {
         var key = ((KeyMappingAccess)binding).afkCinematics$key();
+        boolean mapped = MappedInput.suppressObserved(binding, key);
         if (INPUT.held(token(key))) INPUT.suppress(token(key));
-        else if (binding.isDown() && !toggleEnabled(binding)) MappedInput.hold(binding, key);
+        else if (!mapped && binding.isDown() && !toggleEnabled(binding)) MappedInput.hold(binding, key);
         clearBindings(key);
         if (!chatting() && !manualControl()) stop();
     }

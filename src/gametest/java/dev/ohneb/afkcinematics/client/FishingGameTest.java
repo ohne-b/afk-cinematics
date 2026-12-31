@@ -4,10 +4,13 @@ import dev.ohneb.afkcinematics.core.director.CinematicSession;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
@@ -17,9 +20,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.function.Consumer;
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
 @SuppressWarnings({"UnstableApiUsage", "unchecked"})
@@ -96,6 +101,8 @@ public final class FishingGameTest implements FabricClientGameTest {
             context.waitFor(client -> client.level.getBlockState(obstruction).isAir());
             context.waitTicks(20);
             context.runOnClient(client -> require(!AfkCinematics.ownsCamera(), "The same cast restarted after cancellation"));
+            changedUseTarget(context, true);
+            changedUseTarget(context, false);
             start(context);
             context.runOnClient(client -> {
                 client.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(.1);
@@ -207,6 +214,39 @@ public final class FishingGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void changedUseTarget(ClientGameTestContext context, boolean broadcast) {
+        start(context);
+        context.runOnClient(client -> {
+            var use = client.options.keyUse;
+            var key = ((KeyMappingAccess)use).afkCinematics$key();
+            Consumer<Boolean> press = broadcast ? down -> KeyMapping.set(key, down) : use::setDown;
+            var previous = client.hitResult;
+            var player = client.player;
+            try {
+                client.hitResult = BlockHitResult.miss(player.getEyePosition(), Direction.UP, player.blockPosition());
+                require(CinematicInput.allowActivityUse(), "The rod must be usable before the target changes");
+                press.accept(true);
+                if (broadcast) KeyMapping.click(key);
+                require(AfkCinematics.ownsCamera() && use.isDown(), "A valid controller rod press was rejected");
+
+                client.hitResult = new BlockHitResult(player.getEyePosition(), Direction.UP, player.blockPosition(), false);
+                MappedInput.dispatchWake();
+                require(!AfkCinematics.ownsCamera() && !use.isDown() && !use.consumeClick(),
+                    "A changed target let controller Use reach a block");
+                press.accept(true);
+                KeyMapping.click(key);
+                require(!use.isDown() && !use.consumeClick(), "A cancelled controller rod press repeated");
+                press.accept(false);
+                press.accept(true);
+                KeyMapping.click(key);
+                require(use.isDown() && use.consumeClick(), "The controller release did not restore fresh Use");
+            } finally {
+                press.accept(false);
+                client.hitResult = previous;
+            }
+        });
     }
 
     private static void click(ClientGameTestContext context) {
