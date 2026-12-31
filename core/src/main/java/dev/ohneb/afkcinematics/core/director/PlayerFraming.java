@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.core.director;
 
+import dev.ohneb.afkcinematics.core.CameraPath;
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Projection;
@@ -7,7 +8,7 @@ import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 
-/** Compose the standing player once per take or viewport change. The camera path stays intact. */
+/** Compose the standing player once per take or viewport change. */
 record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
     private static final int SAMPLES = 8;
 
@@ -23,8 +24,39 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         return lens.trackingDistance(.36, 1.26) + .5;
     }
 
+    /** A new window or lens can make even centered framing impossible. Only a
+     * validated cut may replace the path. Keep low passes at their original height. */
+    Shot fitDistance(Shot shot, Vec subject) {
+        double nearest = Double.POSITIVE_INFINITY;
+        boolean fits = true;
+        for (int i = 0; i <= SAMPLES; i++) {
+            Vec eye = shot.path().at((double)i / SAMPLES);
+            Vec arm = eye.subtract(subject);
+            nearest = Math.min(nearest, Math.hypot(arm.x(), arm.z()));
+            if (!lens.fits(Pose.lookingAt(eye, subject), subject, halfWidth, halfHeight, .98)) fits = false;
+        }
+        if (fits) return shot;
+        if (nearest < .01) return null;
+        double scale = (lens.trackingDistance(halfWidth, halfHeight) + .5) / nearest;
+        if (scale <= 1 || !Double.isFinite(scale)) return null;
+        CameraPath path = shot.path();
+        var wider = new CameraPath(extend(path.start(), subject, scale), extend(path.first(), subject, scale),
+            extend(path.second(), subject, scale), extend(path.end(), subject, scale));
+        var result = new Shot(shot.type(), wider, shot.focusStart(), shot.focusEnd(), shot.duration());
+        // Compose and check the final aim separately. A pan may still need shortening.
+        return result.inRange(subject) ? result : null;
+    }
+
+    private static Vec extend(Vec point, Vec subject, double scale) {
+        Vec wide = subject.lerp(point, scale);
+        return new Vec(wide.x(), point.y(), wide.z());
+    }
+
     Shot compose(Shot shot, Vec subject, double bearing) {
-        if (shot.type() == Shot.Type.PAN) return lens.pan(shot, subject, halfWidth, halfHeight);
+        if (shot.type() == Shot.Type.PAN) {
+            Shot pan = lens.pan(shot, subject, halfWidth, halfHeight);
+            return fits(pan, subject, .98) ? pan : null;
+        }
 
         // A profile wants space in front of the face. Pick the side at mid-take, so passing
         // through a head-on angle never flips the composition during an orbit.
@@ -37,17 +69,17 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         Vec first = aim(shot.start(), subject, room, lift);
         Vec last = aim(shot.end(), subject, room, lift);
         Shot composed = new Shot(shot.type(), shot.path(), first, last, shot.duration());
-        if (fits(composed, subject)) return composed;
+        if (fits(composed, subject, .9)) return composed;
 
         // A narrow crop can leave less room than the preferred framing. Preserve one
         // smooth linear aim instead of correcting the angle independently each frame.
         double low = 0, high = 1;
-        Shot best = shot;
+        Shot best = fits(shot, subject, .98) ? shot : null;
         for (int i = 0; i < 8; i++) {
             double scale = (low + high) * .5;
             Shot candidate = new Shot(shot.type(), shot.path(), subject.lerp(first, scale),
                 subject.lerp(last, scale), shot.duration());
-            if (fits(candidate, subject)) {
+            if (fits(candidate, subject, .9)) {
                 low = scale;
                 best = candidate;
             } else high = scale;
@@ -61,10 +93,10 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
         return subject.add(axes.right().scale(room * depth)).add(axes.up().scale(lift * depth));
     }
 
-    private boolean fits(Shot shot, Vec subject) {
+    private boolean fits(Shot shot, Vec subject, double fill) {
         for (int i = 0; i <= SAMPLES; i++) {
             Pose eye = shot.sample(shot.duration() * i / SAMPLES);
-            if (!lens.fits(eye, subject, halfWidth, halfHeight, .9)) return false;
+            if (!lens.fits(eye, subject, halfWidth, halfHeight, fill)) return false;
         }
         return true;
     }

@@ -84,7 +84,10 @@ final class CameraMove {
     private Shot trackingPass(double duration) {
         boolean low = type == Shot.Type.LOW_PASS;
         Vec across = lateral.scale(water ? 5 : scenery ? 10 : 7);
-        Vec push = forward.scale(Math.min(radius * .35, low ? 3 : 1.5));
+        double approach = Math.min(radius * .35, low ? 3 : 1.5);
+        // Keep a close pass mostly lateral when the lens already needs the working distance.
+        if (!scenery) approach = Math.min(approach, Math.max(.4, radius - minRadius));
+        Vec push = forward.scale(approach);
         // A low pass approaches the subject diagonally. A drift bows inward and out again.
         Vec first = across.scale(.32).add(push.scale(low ? .6 : .8));
         Vec second = across.scale(.66).add(push);

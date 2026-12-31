@@ -43,7 +43,7 @@ public final class CinematicSession {
     private Pose current;
     private Vec currentFocus;
     private int take;
-    private boolean ended;
+    private boolean recompose, ended;
 
     public CinematicSession(Vec subject, Pose entry, double bearing, CinematicConfig config, Geometry geometry, Random random) {
         this(subject, entry, bearing, config, geometry, random, Scene.Kind.PLAYER);
@@ -103,6 +103,17 @@ public final class CinematicSession {
         long time = clock.now();
         fade.sample(time);
         boolean fading = shot != null && config.transition == CinematicConfig.Transition.FADE;
+        if (recompose) {
+            Shot adjusted = viewport.fitDistance(shot, subject);
+            if (adjusted == null) return end();
+            if (adjusted != shot) {
+                if (fading && !fade.prepare(time)) return continueShot(time, null);
+                return commit(new ShotPlanner.Plan(adjusted, scene), time, fading) ? current : end();
+            }
+            framed = validatedView(shot, scene);
+            if (framed == null) return end();
+            recompose = false;
+        }
         Pose fishingPose = null;
         if (fishingView()) {
             framed = aimAtHook(shot, scene);
@@ -156,7 +167,11 @@ public final class CinematicSession {
     private boolean commit(ShotPlanner.Plan plan, long time, boolean fading) {
         // A cut has no connecting sweep. Recheck the new path and its first visible frame.
         Shot candidate = plan.shot();
-        if (plan.scene().kind() == Scene.Kind.FISHING) {
+        if (viewport != null && plan.scene().kind() == Scene.Kind.PLAYER) {
+            candidate = viewport.fitDistance(candidate, subject);
+            if (candidate == null) return false;
+            if (candidate != plan.shot()) plan = new ShotPlanner.Plan(candidate, plan.scene());
+        } else if (plan.scene().kind() == Scene.Kind.FISHING) {
             if (fishingTarget == null) return false;
             candidate = aimAtHook(candidate, plan.scene());
             if (!FishingSearch.fits(candidate, subject, fishingTarget, fishingLens()))
@@ -174,6 +189,7 @@ public final class CinematicSession {
         shot = plan.shot();
         scene = plan.scene();
         framed = destination;
+        recompose = false;
         wildlife = scene.animal() == null ? null : new WildlifeShot(destination, time);
         history.add(scene, destination);
         take++;
@@ -191,10 +207,6 @@ public final class CinematicSession {
 
     private Pose continueShot(long time, Pose fishingPose) {
         double seconds = (time - shotStarted) / 1e9;
-        if (framed == null) {
-            framed = validatedView(shot, scene);
-            if (framed == null) return end();
-        }
         Pose next = fishingPose == null ? framed.sample(seconds) : fishingPose;
         Vec focus = framed.focus(seconds);
         if (wildlife != null) {
@@ -275,7 +287,7 @@ public final class CinematicSession {
         } else {
             var lens = Projection.perspective(fov, Math.max(.1, aspect), bars);
             var next = new PlayerFraming(lens, Math.max(.3, width), Math.max(1, height));
-            if (scene != null && scene.kind() == Scene.Kind.PLAYER && !next.equals(viewport)) framed = null;
+            if (scene != null && scene.kind() == Scene.Kind.PLAYER && !next.equals(viewport)) recompose = true;
             viewport = next;
         }
     }
@@ -284,6 +296,7 @@ public final class CinematicSession {
         if (view.animal() != null) return WildlifeShot.validate(geometry.forScene(view), view, candidate, viewport);
         if (viewport != null && view.kind() == Scene.Kind.PLAYER) {
             Shot composed = viewport.compose(candidate, subject, bearing);
+            if (composed == null) return null;
             if (validDestination(composed, view)) return composed;
             // Keep a clear centered take when a neighboring block obstructs only the extra look room.
             if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
