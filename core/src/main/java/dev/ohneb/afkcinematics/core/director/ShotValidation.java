@@ -11,6 +11,9 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
         if (view.kind() == Scene.Kind.SLEEP)
             return SleepSearch.valid(geometry, view, candidate, bearing) ? candidate : null;
 
+        // The landmark stays put while the player can drift between planning and
+        // the cut. Recheck the whole path, including any arc around a live animal.
+        if (view.scenery() && !candidate.inRange(geometry.playerSubject(subject))) return null;
         Geometry environment = geometry.forScene(view);
         if (view.animal() != null) return WildlifeShot.validate(environment, view, candidate, viewport);
         if (view.kind() == Scene.Kind.PLAYER) return player(environment, candidate, viewport);
@@ -49,6 +52,8 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
     }
 
     boolean clearFrame(Scene view, Shot.Type type, Vec previous, Vec eye, Vec focus) {
+        Vec live = geometry.playerSubject(subject);
+        if (!Scene.inRange(eye, live)) return false;
         Geometry environment = geometry.forScene(view);
         if (view.kind() == Scene.Kind.SLEEP) {
             Vec offset = SleepSearch.bodyOffset(bearing);
@@ -57,8 +62,6 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
         }
         if (!environment.clear(previous, eye) || !environment.visible(eye, focus)) return false;
         if (view.kind() == Scene.Kind.PLAYER) {
-            Vec live = geometry.playerSubject(subject);
-            if (!Scene.inRange(eye, live)) return false;
             for (Vec target : environment.playerTargets(live, type == Shot.Type.PORTRAIT))
                 if (!target.equals(focus) && !environment.visible(eye, target)) return false;
             return true;
