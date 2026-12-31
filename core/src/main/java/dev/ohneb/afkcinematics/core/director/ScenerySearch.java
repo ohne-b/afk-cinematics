@@ -71,7 +71,7 @@ final class ScenerySearch {
         Geometry environment = geometry.forScene(scene);
         Shot shot = moves.nextScenery(environment, ATTEMPTS - attempts);
         attempts++;
-        if (shot != null && shot.inRange(geometry.playerSubject(anchor))) {
+        if (inRange(shot, geometry)) {
             clear++;
             if (rank(shot, scene, environment)) return best;
         }
@@ -98,9 +98,16 @@ final class ScenerySearch {
         Geometry environment = geometry.forScene(scene);
         Shot shot = moves.nextScenery(environment, EARLY_ATTEMPTS - earlyAttempts);
         earlyAttempts++;
-        boolean strong = shot != null && shot.inRange(geometry.playerSubject(anchor)) && rank(shot, scene, environment);
+        boolean strong = inRange(shot, geometry) && rank(shot, scene, environment);
         if (best != null || moves.exhausted() || earlyAttempts == EARLY_ATTEMPTS) moves = null;
         return strong ? best : null;
+    }
+
+    // Both limits apply during playback. A sleeper or drifting player can be off-center.
+    private boolean inRange(Shot shot, Geometry geometry) {
+        if (shot == null || !shot.inRange(anchor)) return false;
+        Vec player = geometry.playerSubject(anchor);
+        return anchor.equals(player) || shot.inRange(player);
     }
 
     /** Keep a clear move in reserve while looking for a stronger composition. */
