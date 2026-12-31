@@ -50,6 +50,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             context.waitTicks(20);
+            mappedDrops(context);
             start(context);
             mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
             var screen = context.computeOnClient(client -> {
@@ -304,11 +305,52 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             key(context, InputConstants.KEY_Q, InputConstants.PRESS);
             key(context, InputConstants.KEY_Q, InputConstants.RELEASE);
             context.waitFor(client -> client.player.getInventory().countItem(Items.EMERALD) == 31);
+            manual(context);
+            context.runOnClient(client -> KeyMapping.click(keyboardKey(InputConstants.KEY_Q)));
+            context.waitFor(client -> client.player.getInventory().countItem(Items.EMERALD) == 30, 20);
+            context.runOnClient(client -> require(AfkCinematics.manualControl(), "A mapped Drop ended manual control"));
             start(context);
         }
         context.runOnClient(client -> {
             require(!AfkCinematics.ownsCamera(), "Active disconnect retained a camera owner");
             focused = null;
+        });
+    }
+
+    private static void mappedDrops(ClientGameTestContext context) {
+        var drop = keyboardKey(InputConstants.KEY_Q);
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.click(drop);
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            require(!AfkCinematics.ownsCamera(), "Queued Drop did not wake the camera");
+            require(!CinematicInput.suppressed(drop), "A click-only Drop stranded the physical key");
+            require(client.player.getInventory().countItem(Items.EMERALD) == 32, "Queued wake clicks dropped an item");
+        });
+
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.set(drop, true);
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            require(!AfkCinematics.ownsCamera(), "Held Drop did not wake the camera");
+            KeyMapping.set(drop, true);
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            require(!client.options.keyDrop.isDown() && !client.options.keyDrop.consumeClick(), "Held Drop escaped suppression");
+            require(client.player.getInventory().countItem(Items.EMERALD) == 32, "Held wake clicks dropped an item");
+            KeyMapping.set(drop, false);
+            KeyMapping.set(drop, true);
+            KeyMapping.click(drop);
+            require(client.options.keyDrop.isDown() && client.options.keyDrop.consumeClick(), "A fresh mapped Drop was suppressed");
+            KeyMapping.set(drop, false);
         });
     }
 }

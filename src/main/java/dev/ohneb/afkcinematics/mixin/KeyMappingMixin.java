@@ -17,7 +17,7 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "setDown", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$restoredKey(boolean down, CallbackInfo ci) {
-        if (CinematicInput.suppressed(key)) {
+        if (CinematicInput.suppressed(key) || CinematicInput.blockMappedDrop((KeyMapping)(Object)this, down)) {
             isDown = false;
             clickCount = 0;
             ci.cancel();

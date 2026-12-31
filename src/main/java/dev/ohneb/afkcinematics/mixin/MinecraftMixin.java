@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 public abstract class MinecraftMixin {
     @WrapMethod(method = "handleKeybinds")
     private void afkCinematics$realOptions(Operation<Void> original) {
+        CinematicInput.guardQueuedDrop();
         RenderScope.input(() -> original.call());
     }
 

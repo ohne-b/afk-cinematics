@@ -23,6 +23,7 @@ import static dev.ohneb.afkcinematics.client.AfkCinematics.*;
 public final class CinematicInput {
     private static final InputState INPUT = new InputState();
     private static InputConstants.Key fishingUse;
+    private static KeyMapping blockedDrop;
     private static ActiveCinematic pendingChat;
     private static Screen retainedChat;
     private static boolean commandChat;
@@ -233,6 +234,28 @@ public final class CinematicInput {
         else INPUT.press(token(key), true);
         clearBindings(key);
         if (!chatting() && !manualControl()) stop();
+    }
+
+    // Controllers can set a binding directly without ever reporting a physical key to INPUT.
+    public static boolean blockMappedDrop(KeyMapping binding, boolean down) {
+        if (binding == blockedDrop) {
+            if (!down && Minecraft.getInstance().isWindowActive()) blockedDrop = null;
+            return true;
+        }
+        if (!down || !ownsCamera() || manualControl() || binding != Minecraft.getInstance().options.keyDrop) return false;
+        blockedDrop = binding;
+        if (!chatting()) stop();
+        return true;
+    }
+
+    public static void guardQueuedDrop() {
+        if (blockedDrop != null) ((KeyMappingAccess)blockedDrop).afkCinematics$clicks(0);
+        if (!ownsCamera() || manualControl()) return;
+        var drop = Minecraft.getInstance().options.keyDrop;
+        if (!drop.consumeClick()) return;
+        // A click-only tap has no matching release. Drain the burst without claiming the bound key.
+        ((KeyMappingAccess)drop).afkCinematics$clicks(0);
+        if (!chatting()) stop();
     }
 
     private static long token(InputConstants.Key key) {
