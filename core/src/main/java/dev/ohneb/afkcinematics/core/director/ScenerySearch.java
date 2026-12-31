@@ -80,14 +80,17 @@ final class ScenerySearch {
     private double score(Shot shot, Geometry geometry) {
         Pose start = shot.sample(0);
         double first = geometry.viewQuality(start);
-        double score = first;
-        if (shot.type() != Shot.Type.STILL) {
-            double middle = geometry.viewQuality(shot.sample(shot.duration() * .5));
-            double end = geometry.viewQuality(shot.sample(shot.duration()));
-            // A clear opening should not conceal a wall halfway through a move.
-            score = .7 * Math.min(first, Math.min(middle, end)) + .1 * (first + middle + end);
+        if (shot.type() == Shot.Type.STILL) return first;
+        // Long drives can pass behind a foreground object before the midpoint.
+        // Keep this visual comparison bounded, separate from the swept safety checks.
+        int intervals = shot.start().distance(shot.end()) > 4 ? 4 : 2;
+        double weakest = first, sum = first;
+        for (int i = 1; i <= intervals; i++) {
+            double quality = geometry.viewQuality(shot.sample(shot.duration() * i / intervals));
+            weakest = Math.min(weakest, quality);
+            sum += quality;
         }
-        return score;
+        return .7 * weakest + .3 * sum / (intervals + 1);
     }
 
     private void consider(Scene scene) {

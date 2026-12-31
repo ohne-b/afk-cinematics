@@ -38,8 +38,12 @@ class SceneryCompositionTest {
     }
 
     private static ShotPlanner.Plan choose(Geometry world) {
+        return choose(world, Shot.Type.PAN);
+    }
+
+    private static ShotPlanner.Plan choose(Geometry world, Shot.Type type) {
         var config = new CinematicConfig();
-        config.shots = EnumSet.of(Shot.Type.PAN);
+        config.shots = EnumSet.of(type);
         config.subject = CinematicConfig.Subject.SCENERY;
         var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, new ShotHistory(), new Random(2));
         for (int step = 0; step < ScenerySearch.STEPS && !planner.exhausted(); step++) {
@@ -54,6 +58,29 @@ class SceneryCompositionTest {
         var landscape = new Landscape();
         assertSame(SECOND, choose(landscape).scene());
         assertEquals(12, landscape.qualitySamples);
+    }
+
+    @Test void looksForForegroundObstructionsBetweenTheOpeningAndMidpointOfALongDrive() {
+        var landscape = new Landscape() {
+            @Override public double viewQuality(Pose view) {
+                qualitySamples++;
+                if (view.position().x() >= 10) return 6;
+                // The path is safe but a nearby bank fills the frame briefly. Every
+                // direction from the first site crosses it at a quarter of the drive.
+                double radius = Math.hypot(view.position().x(), view.position().z());
+                return radius > 5.5 && radius < 6.6 ? 0 : 9;
+            }
+        };
+        assertSame(SECOND, choose(landscape, Shot.Type.FLY_THROUGH).scene());
+        assertTrue(landscape.qualitySamples <= 20, "At most five grids per clear move");
+    }
+
+    @Test void aStillNeedsOnlyOneGridEvenAtTheMostDistantViewpoint() {
+        var landscape = new Landscape() {
+            @Override public double viewQuality(Pose view) { qualitySamples++; return 8; }
+        };
+        assertSame(FIRST, choose(landscape, Shot.Type.STILL).scene());
+        assertEquals(1, landscape.qualitySamples);
     }
 
     @Test void safetyAlwaysWinsAndTheBestClearFallbackSurvives() {
