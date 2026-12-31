@@ -18,7 +18,7 @@ public abstract class ActivityUseMixin {
     private void afkCinematics$item(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir) {
         if (AfkCinematics.ownsCamera() && !CinematicInput.allowActivityUse(player, hand)) {
             // A cancelled main-hand use must not fall through to an unrelated offhand item.
-            CinematicInput.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyUse).afkCinematics$key());
+            CinematicInput.blockAction(Minecraft.getInstance().options.keyUse);
             cir.setReturnValue(InteractionResult.FAIL);
         }
     }

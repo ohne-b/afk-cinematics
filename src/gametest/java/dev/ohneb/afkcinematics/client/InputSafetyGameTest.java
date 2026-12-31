@@ -46,11 +46,19 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 player.setGameMode(GameType.SURVIVAL);
                 floor(player);
                 player.getInventory().clearContent();
+                player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 12));
+                player.inventoryMenu.broadcastFullState();
+            });
+            context.waitFor(client -> client.player.onGround() && client.player.getMainHandItem().is(Items.SNOWBALL));
+            context.waitTicks(20);
+            mappedActions(context);
+            world.getServer().runOnServer(server -> {
+                var player = server.getPlayerList().getPlayers().getFirst();
+                require(player.getInventory().countItem(Items.SNOWBALL) == 12, "A mapped wake dropped or threw a snowball");
                 player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 32));
                 player.inventoryMenu.broadcastFullState();
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
-            context.waitTicks(20);
             mappedDrops(context);
             chatToggles(context);
             start(context);
@@ -319,6 +327,82 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
         });
     }
 
+    private static void mappedActions(ClientGameTestContext context) {
+        var drop = keyboardKey(InputConstants.KEY_Q);
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.click(drop);
+            CinematicInput.mouseMoved(2, 1);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> require(client.player.getInventory().countItem(Items.SNOWBALL) == 12,
+            "Mouse movement let a queued wake Drop through"));
+
+        var attack = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyAttack).afkCinematics$key());
+        var use = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyUse).afkCinematics$key());
+        try {
+            context.runOnClient(client -> {
+                client.options.keyUse.setKey(drop);
+                KeyMapping.resetMapping();
+            });
+            start(context);
+            context.runOnClient(client -> KeyMapping.click(drop));
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "Shared Drop did not wake the camera");
+                require(client.player.getInventory().countItem(Items.SNOWBALL) == 12, "A shared wake Drop triggered Use");
+                client.options.keyAttack.setKey(drop);
+                KeyMapping.resetMapping();
+            });
+            start(context);
+            context.runOnClient(client -> {
+                KeyMapping.set(drop, true);
+                KeyMapping.click(drop);
+            });
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                for (var binding : new KeyMapping[]{client.options.keyDrop, client.options.keyUse, client.options.keyAttack})
+                    require(!binding.isDown() && !binding.consumeClick(), "Shared controller hold activated " + binding.getName());
+                //? if >=26.3 {
+                /*require(!client.player.isSwinging(), "A shared controller hold started an attack");
+                *///?} else {
+                require(!client.player.swinging, "A shared controller hold started an attack");
+                //?}
+            });
+        } finally {
+            context.runOnClient(client -> {
+                KeyMapping.set(drop, false);
+                client.options.keyUse.setKey(use);
+                client.options.keyAttack.setKey(attack);
+                KeyMapping.resetMapping();
+            });
+        }
+
+        for (var action : new InputConstants.Key[]{attack, use}) {
+            start(context);
+            context.runOnClient(client -> KeyMapping.click(action));
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "A mapped tap did not wake the camera");
+                require(!CinematicInput.suppressed(action), "A mapped tap claimed the physical button");
+            });
+            start(context);
+            context.runOnClient(client -> {
+                KeyMapping.set(action, true);
+                KeyMapping.click(action);
+            });
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "A mapped hold did not wake the camera");
+                KeyMapping.set(action, false);
+                KeyMapping.set(action, true);
+                var binding = action.equals(use) ? client.options.keyUse : client.options.keyAttack;
+                require(binding.isDown(), "A mapped release did not restore " + binding.getName());
+                KeyMapping.set(action, false);
+            });
+        }
+    }
+
     private static void mappedDrops(ClientGameTestContext context) {
         var drop = keyboardKey(InputConstants.KEY_Q);
         start(context);
@@ -339,8 +423,11 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             KeyMapping.click(drop);
         });
         context.waitTicks(3);
+        tap(context, InputConstants.KEY_Q);
         context.runOnClient(client -> {
             require(!AfkCinematics.ownsCamera(), "Held Drop did not wake the camera");
+            KeyMapping.set(drop, true);
+            require(!client.options.keyDrop.isDown(), "A physical release forgot a held controller Drop");
             focused = false;
             KeyMapping.set(drop, false);
             focused = true;

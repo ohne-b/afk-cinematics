@@ -19,18 +19,22 @@ public abstract class KeyMappingMixin {
     @Shadow private int clickCount;
     @Unique private static int afkCinematics$restoring;
 
-    // Both operations synthesize setDown(false) even when a controller button remains held.
-    @WrapMethod(method = {"releaseAll", "setAll"})
+    // Resets synthesize setDown(false) even when a controller button remains held.
+    @WrapMethod(method = {"releaseAll", "setAll", "resetToggleKeys"})
     private static void afkCinematics$restoreBindings(Operation<Void> original) {
         afkCinematics$restoring++;
         try { original.call(); }
         finally { afkCinematics$restoring--; }
     }
 
+    @Inject(method = "set", at = @At("HEAD"), cancellable = true)
+    private static void afkCinematics$mappedKey(InputConstants.Key key, boolean down, CallbackInfo ci) {
+        if (CinematicInput.blockMappedKey(key, down, afkCinematics$restoring > 0)) ci.cancel();
+    }
+
     @Inject(method = "setDown", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$restoredKey(boolean down, CallbackInfo ci) {
-        if (CinematicInput.suppressed(key)
-            || CinematicInput.blockMappedDrop((KeyMapping)(Object)this, down, afkCinematics$restoring > 0)) {
+        if (CinematicInput.blockMappedKey(key, down, afkCinematics$restoring > 0) || CinematicInput.suppressed(key)) {
             isDown = false;
             clickCount = 0;
             ci.cancel();
@@ -39,6 +43,6 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "click", at = @At("HEAD"), cancellable = true)
     private static void afkCinematics$click(InputConstants.Key key, CallbackInfo ci) {
-        if (CinematicInput.suppressed(key)) ci.cancel();
+        if (CinematicInput.blockMappedClick(key)) ci.cancel();
     }
 }

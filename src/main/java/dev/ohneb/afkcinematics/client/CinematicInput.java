@@ -17,13 +17,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import static dev.ohneb.afkcinematics.client.AfkCinematics.*;
 
 /** Physical key ownership outlives a cinematic, a screen, and even a world change. */
 public final class CinematicInput {
     private static final InputState INPUT = new InputState();
+    private static final Set<InputConstants.Key> MAPPED_HOLDS = new HashSet<>();
     private static InputConstants.Key fishingUse;
-    private static KeyMapping blockedDrop;
+    private static boolean queuedWake;
     private static ActiveCinematic pendingChat;
     private static Screen retainedChat;
     private static boolean commandChat;
@@ -37,6 +41,7 @@ public final class CinematicInput {
 
     static void stopped() {
         pendingChat = null;
+        queuedWake = false;
         cancelFishingUse();
     }
 
@@ -56,6 +61,7 @@ public final class CinematicInput {
     }
 
     static boolean busy(LocalPlayer player) {
+        if (!MAPPED_HOLDS.isEmpty()) return true;
         if (fishingUse == null ? INPUT.held() : INPUT.heldExcept(token(fishingUse))) return true;
         var options = Minecraft.getInstance().options;
         return movementInput(player) || options.keyUp.isDown() || options.keyDown.isDown()
@@ -133,7 +139,8 @@ public final class CinematicInput {
             return true;
         }
         if (INPUT.release(token)) clearBindings(key);
-        return false;
+        // Vanilla would forward this physical release to KeyMapping.set(key, false).
+        return MAPPED_HOLDS.contains(key);
     }
 
     public static boolean handle(InputConstants.Key key, int action, boolean screenshot) {
@@ -157,7 +164,6 @@ public final class CinematicInput {
             return false;
         }
         if (INPUT.consumed(token)) return true;
-        boolean dangerous = matches(options.keyAttack, key) || matches(options.keyUse, key) || matches(options.keyDrop, key);
         if (screenshot && action == InputConstants.PRESS) {
             // Capture handlers read the event directly; shared bindings and repeats stay suppressed.
             if (ownsCamera()) INPUT.suppress(token);
@@ -186,9 +192,8 @@ public final class CinematicInput {
             }
             return true;
         }
-        boolean fishing = !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
-            && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
-        boolean suppressed = INPUT.press(token, ownsCamera() && dangerous && !manualControl() && !fishing);
+        boolean fishing = fishingUse(key);
+        boolean suppressed = INPUT.press(token, MAPPED_HOLDS.contains(key) || !fishing && wakesCamera(key));
         if (fishing && !suppressed) {
             fishingUse = key;
             recordInput();
@@ -213,6 +218,18 @@ public final class CinematicInput {
         var options = Minecraft.getInstance().options;
         return matches(options.keyUp, key) || matches(options.keyDown, key) || matches(options.keyLeft, key)
             || matches(options.keyRight, key) || matches(options.keyJump, key) || matches(options.keyShift, key) || matches(options.keySprint, key);
+    }
+
+    private static boolean fishingUse(InputConstants.Key key) {
+        var options = Minecraft.getInstance().options;
+        return !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
+            && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
+    }
+
+    private static boolean wakesCamera(InputConstants.Key key) {
+        if (!ownsCamera() || manualControl()) return false;
+        var options = Minecraft.getInstance().options;
+        return matches(options.keyAttack, key) || matches(options.keyUse, key) || matches(options.keyDrop, key);
     }
 
     public static boolean allowActivityUse() {
@@ -249,26 +266,52 @@ public final class CinematicInput {
         if (!chatting() && !manualControl()) stop();
     }
 
-    // Controllers can set a binding directly without ever reporting a physical key to INPUT.
-    public static boolean blockMappedDrop(KeyMapping binding, boolean down, boolean restoring) {
-        if (binding == blockedDrop) {
-            if (!down && !restoring && Minecraft.getInstance().isWindowActive()) blockedDrop = null;
+    // A controller hold and a physical press on the same binding can overlap.
+    public static boolean blockMappedKey(InputConstants.Key key, boolean down, boolean restoring) {
+        if (MAPPED_HOLDS.contains(key)) {
+            if (!down && !restoring && Minecraft.getInstance().isWindowActive()) MAPPED_HOLDS.remove(key);
             return true;
         }
-        if (!down || !ownsCamera() || manualControl() || binding != Minecraft.getInstance().options.keyDrop) return false;
-        blockedDrop = binding;
+        if (!down || restoring || suppressed(key) || !wakesCamera(key) || fishingUse(key)) return false;
+        MAPPED_HOLDS.add(key);
+        clearBindings(key);
         if (!chatting()) stop();
         return true;
     }
 
-    public static void guardQueuedDrop() {
-        if (blockedDrop != null) ((KeyMappingAccess)blockedDrop).afkCinematics$clicks(0);
+    public static boolean blockMappedClick(InputConstants.Key key) {
+        if (suppressed(key) || MAPPED_HOLDS.contains(key)) return true;
+        if (!wakesCamera(key) || fishingUse(key)) return false;
+        // Cancel before vanilla fans a click out to all shared bindings. Wake once per dispatch
+        // so repeated clicks in this burst cannot escape, even if another event ends the view.
+        if (!chatting()) queuedWake = true;
+        return true;
+    }
+
+    public static void dispatchMappedWake() {
         if (!ownsCamera() || manualControl()) return;
-        var drop = Minecraft.getInstance().options.keyDrop;
-        if (!drop.consumeClick()) return;
-        // A click-only tap has no matching release. Drain the burst without claiming the bound key.
-        ((KeyMappingAccess)drop).afkCinematics$clicks(0);
-        if (!chatting()) stop();
+        // Keep a dispatch guard for integrations which modify the click counts directly.
+        var options = Minecraft.getInstance().options;
+        boolean wake = queuedWake;
+        queuedWake = false;
+        wake |= discardClicks(options.keyDrop);
+        wake |= discardClicks(options.keyAttack);
+        if (wake || !allowActivityUse()) wake |= discardClicks(options.keyUse);
+        if (wake && !chatting()) stop();
+    }
+
+    private static boolean discardClicks(KeyMapping binding) {
+        if (!binding.consumeClick()) return false;
+        ((KeyMappingAccess)binding).afkCinematics$clicks(0);
+        return true;
+    }
+
+    public static void blockAction(KeyMapping binding) {
+        var key = ((KeyMappingAccess)binding).afkCinematics$key();
+        if (INPUT.held(token(key))) INPUT.suppress(token(key));
+        else if (binding.isDown() && !toggleEnabled(binding)) MAPPED_HOLDS.add(key);
+        clearBindings(key);
+        if (!chatting() && !manualControl()) stop();
     }
 
     private static long token(InputConstants.Key key) {
