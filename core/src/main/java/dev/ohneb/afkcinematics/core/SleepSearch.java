@@ -45,8 +45,7 @@ final class SleepSearch {
         if (config.motion == CinematicConfig.Motion.STILL || config.shots.contains(Shot.Type.STILL))
             types.add(Shot.Type.STILL);
         history.prioritize(types);
-        duration = history.empty() ? 8 : config.pace.minimumSeconds
-            + random.nextDouble() * (config.pace.maximumSeconds - config.pace.minimumSeconds);
+        duration = history.empty() ? 8 : random.nextDouble(config.pace.minimumSeconds, config.pace.maximumSeconds);
     }
 
     boolean exhausted() { return attempt >= types.size() * VIEWS_PER_MOVE; }
@@ -82,14 +81,27 @@ final class SleepSearch {
         // Scale the space around the body with the lens, leaving the body itself at full size.
         double fov = config.fieldOfView(geometry.baseFov());
         double scale = .5 + .5 * Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov * .5));
-        double amount = type == Shot.Type.STILL ? 0 : config.motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
-        Vec drive = type == Shot.Type.DOLLY ? view.dolly() : view.drift();
-        Vec start = world(view.eye(), mirror, scale);
-        Vec end = world(view.eye().add(drive.scale(amount)), mirror, scale);
+        CameraPath path = move(view, type, mirror, scale);
         double length = history.empty() ? duration : CinematicConfig.Pace.LONG.maximumSeconds;
-        Shot shot = new Shot(type, start, start.lerp(end, .5), end, subject, subject, length).cutAfter(duration);
-        Scene scene = new Scene(subject, start, Scene.Kind.SLEEP, 0);
+        Shot shot = new Shot(type, path, subject, subject, length).cutAfter(duration);
+        Scene scene = new Scene(subject, path.start(), Scene.Kind.SLEEP, 0);
         return valid(geometry, scene, shot, bearing) ? new ShotPlanner.Plan(shot, scene) : null;
+    }
+
+    private CameraPath move(View view, Shot.Type type, int mirror, double scale) {
+        Vec start = world(view.eye(), mirror, scale);
+        if (type == Shot.Type.STILL) return CameraPath.line(start, start);
+        double amount = config.motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
+        // Longer waits have space for a wider move outside the tight room placements.
+        if (!history.empty() && view == opening) amount *= 2;
+        Vec drive = type == Shot.Type.DOLLY ? view.dolly() : view.drift();
+        Vec end = world(view.eye().add(drive.scale(amount)), mirror, scale);
+        // Round the slide and let the lift settle earlier than the turn. Mirror both tangents with the bed.
+        Vec delta = end.subtract(start);
+        Vec turn = new Vec(delta.z(), 0, -delta.x()).scale(mirror * .11);
+        Vec lift = new Vec(0, delta.length() * .1, 0);
+        return new CameraPath(start, start.lerp(end, .27).add(turn).add(lift),
+            start.lerp(end, .72).add(turn).add(lift.scale(.35)), end);
     }
 
     private Vec world(Vec offset, int mirror, double scale) {
@@ -99,8 +111,11 @@ final class SleepSearch {
     static Vec bodyOffset(double bearing) { return new Vec(0, 0, .65).rotateY(bearing); }
 
     static boolean valid(Geometry geometry, Scene scene, Shot shot, double bearing) {
+        if (!shot.inRange(scene.focus())) return false;
+        // A curved move can lose the body at its closest approach even when both ends fit.
+        for (int sample = 0; sample <= 4; sample++)
+            if (!geometry.available(scene, shot.path().at(sample * .25))) return false;
         Vec offset = bodyOffset(bearing);
-        return geometry.available(scene, shot.start()) && geometry.available(scene, shot.end())
-            && geometry.forScene(scene).valid(shot, shot.start(), scene.focus().add(offset), scene.focus().subtract(offset));
+        return geometry.forScene(scene).valid(shot, shot.start(), scene.focus().add(offset), scene.focus().subtract(offset));
     }
 }

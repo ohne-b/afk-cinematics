@@ -106,6 +106,63 @@ class SleepTest {
         assertTrue(quick.sample(3).position().distance(slow.sample(3).position()) < 1e-9);
     }
 
+    @Test void openingMovesArcWithinTheShortSleepAndReducedMotionScalesTheWholePath() {
+        var config = new CinematicConfig();
+        for (var type : EnumSet.of(Shot.Type.DOLLY, Shot.Type.DRIFT)) {
+            config.shots = EnumSet.of(type);
+            for (int seed = 0; seed < 12; seed++) {
+                config.motion = CinematicConfig.Motion.GENTLE;
+                var full = find(new SleepSearch(BED, 90, config, new ShotHistory(), new Random(seed)), OPEN).shot();
+                config.motion = CinematicConfig.Motion.REDUCED;
+                var reduced = find(new SleepSearch(BED, 90, config, new ShotHistory(), new Random(seed)), OPEN).shot();
+                assertEquals(8, full.duration());
+                Vec travel = full.end().subtract(full.start());
+                Vec middle = full.sample(4).position().subtract(full.start());
+                double progress = middle.dot(travel) / travel.dot(travel);
+                assertTrue(middle.distance(travel.scale(progress)) > .03);
+                for (int frame = 1; frame <= 80; frame++) {
+                    double time = frame / 10.0;
+                    Vec position = full.sample(time).position();
+                    double step = position.distance(full.sample(time - .1).position());
+                    assertTrue(step > .003 && step < .014);
+                    assertEquals(0, full.start().lerp(position, .3).distance(reduced.sample(time).position()), 1e-10);
+                }
+            }
+        }
+    }
+
+    @Test void handoffRejectsAnInteriorObstructionOrLostFramingEvenWhenTheChordIsClear() {
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.DRIFT);
+        var entry = new Pose(BED, 0, 0);
+        var planner = new ShotPlanner(BED, entry, 90, config, new ShotHistory(), new Random(2), Scene.Kind.SLEEP, null);
+        planner.prepare(OPEN);
+        Shot shot = planner.takePrepared().shot();
+        Vec obstacle = shot.sample(4).position();
+        for (boolean terrain : new boolean[]{true, false}) {
+            var world = new Geometry() {
+                boolean blocked;
+                public boolean clear(Vec a, Vec b, double margin) {
+                    if (!blocked || !terrain) return true;
+                    Vec segment = b.subtract(a);
+                    double t = a.equals(b) ? 0 : obstacle.subtract(a).dot(segment) / segment.dot(segment);
+                    return obstacle.distance(a.lerp(b, Math.clamp(t, 0, 1))) > margin + .01;
+                }
+                public boolean visible(Vec a, Vec b, double margin) { return true; }
+                public boolean available(Scene scene, Vec eye) {
+                    return !blocked || terrain || eye.distance(obstacle) > .01;
+                }
+            };
+            var session = new CinematicSession(BED, entry, 90, config, world, new Random(2), Scene.Kind.SLEEP);
+            session.tick(0);
+            world.blocked = true;
+            assertTrue(world.clear(shot.start(), shot.end()));
+            assertNull(session.frame(1));
+            assertTrue(session.ended());
+            assertEquals(0, session.take());
+        }
+    }
+
     @Test void longerSleepsUseDrySceneryOrReturnToTheBed() {
         for (boolean dryView : new boolean[]{true, false}) {
             var world = new Geometry() {
