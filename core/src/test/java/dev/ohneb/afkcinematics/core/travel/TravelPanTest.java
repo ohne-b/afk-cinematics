@@ -62,6 +62,45 @@ class TravelPanTest {
         }
     }
 
+    @Test void aNarrowViewAllowsTimeToPanBeforeRequestingAnotherTake() {
+        for (var type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {
+            for (int fps : new int[]{10, 30, 120}) {
+                for (boolean front : new boolean[]{true, false}) {
+                    var rig = planted(new World(), type, Scene.Kind.FOLLOW);
+                    rig.framing(Scene.Kind.FOLLOW, front);
+                    rig.viewport(30, .5, true, .6, 1.26);
+                    double z = front ? 5 : -2;
+                    Vec eye = type == Shot.Type.PASS_BY ? new Vec(12, 2.5, z) : new Vec(17, 8, z);
+                    Pose local = Pose.lookingAt(eye, Vec.ZERO);
+                    for (int frame = 0; frame <= 2 * fps; frame++) {
+                        double time = (double)frame / fps;
+                        Vec walker = new Vec(0, 0, 5 * time);
+                        assertTrue(rig.follow(walker, Math.round(time * 1e9), false, true));
+                        Pose view = rig.apply(local, Vec.ZERO, 1, false);
+                        assertNotNull(view);
+                        assertEquals(eye, view.position());
+                        assertTrue(rig.projection().fits(view, walker, .6, 1.26, .92));
+                        assertFalse(rig.needsReframe(Scene.Kind.FOLLOW), type + " requested an exit at " + time);
+                    }
+                    assertEquals(1, rig.cuts());
+                }
+            }
+        }
+    }
+
+    @Test void aFutureObstructionStillRequestsAnEarlyExit() {
+        var rig = planted(new World() {
+            @Override public boolean visible(Vec from, Vec to, double margin) { return to.z() < 8; }
+        }, Shot.Type.PASS_BY, Scene.Kind.FOLLOW);
+        Pose local = Pose.lookingAt(new Vec(12, 2.5, 5), Vec.ZERO);
+        for (int frame = 0; frame <= 24; frame++) {
+            Vec walker = new Vec(0, 0, frame * .25);
+            assertTrue(rig.follow(walker, frame * 50_000_000L, false, true));
+            assertEquals(local.position(), rig.apply(local, Vec.ZERO, 1, false).position());
+        }
+        assertTrue(rig.needsReframe(Scene.Kind.FOLLOW));
+    }
+
     @Test void aFastLaunchCutsOnceIfTheNextTakeIsStillBeingPrepared() {
         // Simulate a delayed successor. No replacement plan is supplied to the rig.
         for (var type : new Shot.Type[]{Shot.Type.PASS_BY, Shot.Type.OVERLOOK}) {

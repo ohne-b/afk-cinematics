@@ -67,8 +67,8 @@ final class TravelLead {
     }
 
     Vec planted(TravelRoute route) {
-        // A planted head has its own pan lag in addition to the tracking filter.
-        double seconds = FollowMotion.lag(route.activity().walking()) + .3;
-        return route.origin().add(new Vec(velocity.x(), 0, velocity.z()).scale(seconds * strength));
+        // The pan already smooths horizontal movement. Keep the filtered height over jumps.
+        Vec target = new Vec(route.target().x(), route.origin().y(), route.target().z());
+        return target.add(new Vec(velocity.x(), 0, velocity.z()).scale(.3 * strength));
     }
 }

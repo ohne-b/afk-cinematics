@@ -12,6 +12,7 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 /** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
     private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60, 75, -75, 85, -85};
+    private static final double MAX_PLANTED_SPEED = 9;
 
     private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
 
@@ -294,20 +295,22 @@ public final class MovingGeometry implements Geometry {
     private Pose planted(TravelRoute route, Vec point, boolean cut) {
         if (roadside == null && !windowAt(point)) return null;
         Vec eye = roadside == null ? point : roadside.position();
-        Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth, bodyHeight);
+        // Keep the intended pan just inside the live framing limit, even at full lead.
+        Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth + .04, bodyHeight + .04);
         if (roadside == null) roadside = new RoadsideView(eye, aim);
         Pose view = roadside.sample(aim, cut ? 0 : elapsed);
-        if (!route.usable(view.position(), 0) || !fits(view, target, .92)) return null;
-        Vec future = lead.predict(target, .8);
-        roadsideLeaving |= view.position().distance(future) > 27
-            || !fits(view, future, .72) || !world.visible(view.position(), future);
+        if (!route.usable(eye, 0) || !fits(view, target, .92)) return null;
+        double horizon = .8;
+        Vec future = lead.predict(target, horizon);
+        roadsideLeaving |= lead.speed() > MAX_PLANTED_SPEED || eye.distance(future) > 27
+            || !fits(roadside.preview(future, horizon), future, .72) || !world.visible(eye, future);
         return view;
     }
 
     public boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
 
     private boolean windowAt(Vec point) {
-        if (!activity.travel() || lead.speed() > 9 || !route(null).usable(point, .15)) return false;
+        if (!activity.travel() || lead.speed() > MAX_PLANTED_SPEED || !route(null).usable(point, .15)) return false;
         for (int seconds = 0; seconds <= 2; seconds++) {
             Vec future = lead.predict(target, seconds);
             double distance = point.distance(future);
