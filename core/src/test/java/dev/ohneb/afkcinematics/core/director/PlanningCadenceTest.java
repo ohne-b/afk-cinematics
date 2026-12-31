@@ -58,24 +58,57 @@ class PlanningCadenceTest {
 
     @Test void sparseClientTicksDoNotLeaveTheCameraParkedAtTheEndOfItsPath() {
         for (long step : new long[]{100_000_000L, 250_000_000L, 500_000_000L, 900_000_000L}) {
-            Landscape world = new Landscape();
-            var session = session(world, CinematicConfig.Pace.SHORT);
-            Pose last = null;
-            int take = 0;
-            for (long now = 0; now < 90_000_000_000L; now += step) {
-                int probes = world.probes;
-                session.tick(now);
-                Pose pose = session.frame(now);
-                assertTrue(world.probes - probes <= 8, "Terrain catch-up must stay bounded");
-                assertFalse(session.ended());
-                if (pose != null && take == session.take()) {
-                    assertTrue(last.position().distance(pose.position()) > 1e-5, "Frozen at step " + step);
-                }
-                take = session.take();
-                last = pose;
-            }
-            assertTrue(take >= 5, "Too few cuts at step " + step);
+            verifyCadence(step, CinematicConfig.Pace.SHORT);
+            verifyCadence(step, CinematicConfig.Pace.QUICK);
         }
+    }
+
+    @Test void aBlockedEarlyAngleDoesNotDiscardTheLastTerrainProbes() {
+        var clearing = new Scene(new Vec(15, 2, 0), new Vec(15, 3, -6), Scene.Kind.LANDSCAPE, 8);
+        var world = new Landscape() {
+            int blocked;
+            @Override public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
+                probes++;
+                return probe == Scene.PROBES - 1 ? clearing : null;
+            }
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                if (from.x() > 10) return true;
+                blocked++;
+                return false;
+            }
+        };
+        var history = new ShotHistory();
+        Vec eye = RIDGE.vantage();
+        history.add(RIDGE, new Shot(Shot.Type.STILL, eye, eye, eye, RIDGE.focus(), RIDGE.focus(), 6));
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.STILL);
+        config.subject = CinematicConfig.Subject.SCENERY;
+        config.pace = CinematicConfig.Pace.QUICK;
+        var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, history, new Random(2));
+        for (int tick = 0; tick < 10 && !planner.ready(); tick++) planner.prepare(world, .9);
+        assertTrue(world.blocked > 0);
+        assertEquals(Scene.PROBES, world.probes);
+        assertSame(clearing, planner.takePrepared().scene());
+    }
+
+    private static void verifyCadence(long step, CinematicConfig.Pace pace) {
+        Landscape world = new Landscape();
+        var session = session(world, pace);
+        Pose last = null;
+        int take = 0;
+        for (long now = 0; now < 90_000_000_000L; now += step) {
+            int probes = world.probes;
+            session.tick(now);
+            Pose pose = session.frame(now);
+            assertTrue(world.probes - probes <= 8, "Terrain catch-up must stay bounded");
+            assertFalse(session.ended());
+            if (pose != null && take == session.take()) {
+                assertTrue(last.position().distance(pose.position()) > 1e-5, "Frozen " + pace + " move at step " + step);
+            }
+            take = session.take();
+            last = pose;
+        }
+        assertTrue(take >= 5, "Too few cuts at step " + step);
     }
 
     @Test void capturesAndSuspendedClientsDoNotAccumulatePlanningDebt() {

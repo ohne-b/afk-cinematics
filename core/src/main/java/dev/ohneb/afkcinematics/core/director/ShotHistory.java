@@ -39,6 +39,12 @@ final class ShotHistory {
     Shot.Type lastType() { return empty() ? null : takes.getLast().type(); }
     Pose lastView() { return empty() ? null : takes.getLast().opening(); }
 
+    Scene lastLandscape() {
+        if (empty()) return null;
+        Scene scene = takes.getLast().scene();
+        return scene.scenery() && scene.animal() == null ? scene : null;
+    }
+
     /** Preserve each move's turn. Between equally fresh choices, vary the dominant motion. */
     void prioritize(List<Shot.Type> moves) {
         Shot.Type last = lastType();

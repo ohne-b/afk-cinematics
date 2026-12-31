@@ -28,6 +28,7 @@ final class ShotPlanner {
     private final ArrayDeque<Subject> subjects = new ArrayDeque<>(2);
     private final ArrayDeque<Plan> prepared = new ArrayDeque<>(2);
     private int animalProbe;
+    private boolean shortOnTime;
     private ScenerySearch scenery;
     private Scene player;
     private ShotSearch playerMoves;
@@ -93,6 +94,9 @@ final class ShotPlanner {
     void prepare(Geometry geometry, double tickSeconds) {
         if (ready() && prepared.getLast().scene().animal() == null) return;
         int budget = stepsPerTick(config, tickSeconds);
+        // Even a perfect first move normally needs every probe plus one check.
+        shortOnTime = !history.empty() && (Scene.PROBES + WILDLIFE_PROBES + 1) * tickSeconds
+            > config.pace.minimumSeconds * budget;
         for (int step = 0; step < budget && !exhausted(); step++) {
             Plan plan = next(geometry);
             if (plan == null) continue;
@@ -116,7 +120,7 @@ final class ShotPlanner {
         if (subjects.isEmpty()) return sleep == null ? null : sleep.next(geometry);
         if (subjects.peek() == Subject.SCENERY) {
             if (scenery == null) scenery = new ScenerySearch(anchor, original, sceneryBearing, config, history, random);
-            Plan plan = scenery.next(geometry, sleep != null);
+            Plan plan = scenery.next(geometry, sleep != null, shortOnTime);
             if (scenery.exhausted()) subjects.remove();
             return plan;
         }

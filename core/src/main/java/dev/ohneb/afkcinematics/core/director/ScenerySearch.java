@@ -18,6 +18,7 @@ final class ScenerySearch {
     private static final int VIEWPOINTS = 4;
     private static final int ATTEMPTS = 25;
     private static final int CLEAR_MOVES = 3;
+    private static final double STRONG_VIEW = 4.5;
     static final int STEPS = Scene.PROBES + VIEWPOINTS * ATTEMPTS;
 
     private record Candidate(Scene scene, double score) { }
@@ -31,6 +32,7 @@ final class ScenerySearch {
     private final List<Candidate> candidates = new ArrayList<>();
     private final EnumMap<Scene.Kind, Boolean> supported = new EnumMap<>(Scene.Kind.class);
     private int probe, index, attempts, clear;
+    private boolean triedEarly;
     private ShotSearch moves;
     private ShotPlanner.Plan best;
     private double bestScore = Double.NEGATIVE_INFINITY;
@@ -46,8 +48,12 @@ final class ScenerySearch {
 
     boolean exhausted() { return probe == Scene.PROBES && index >= Math.min(VIEWPOINTS, candidates.size()); }
 
-    ShotPlanner.Plan next(Geometry geometry, boolean dryOnly) {
+    ShotPlanner.Plan next(Geometry geometry, boolean dryOnly, boolean shortOnTime) {
         if (probe < Scene.PROBES) {
+            if (shortOnTime && !triedEarly && probe >= Scene.PROBES / 2) {
+                triedEarly = true;
+                return earlyMove(geometry, dryOnly);
+            }
             Scene scene = geometry.scenery(anchor, original, bearing, probe++);
             if (scene != null && (!dryOnly || scene.kind() != Scene.Kind.WATER)) consider(scene);
             if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(Candidate::score).reversed());
@@ -72,13 +78,28 @@ final class ScenerySearch {
                 bestScore = score;
             }
             // Keep the first strong move in history order. Only compare alternatives for weaker frames.
-            if (score >= 4.5) return best;
+            if (score >= STRONG_VIEW) return best;
         }
         if (moves.exhausted() || attempts == ATTEMPTS || clear == CLEAR_MOVES) {
             index++;
             moves = null;
         }
         return exhausted() ? best : null;
+    }
+
+    /** Spend one search step on a strong alternative before a short take runs out.
+     * If no new landmark has appeared yet, try another angle on the last one.
+     * A blocked or weak view leaves the rest of the terrain search intact. */
+    private ShotPlanner.Plan earlyMove(Geometry geometry, boolean dryOnly) {
+        Scene scene = candidates.stream().max(Comparator.comparingDouble(Candidate::score))
+            .map(Candidate::scene).orElseGet(history::lastLandscape);
+        if (scene == null || !scene.near(anchor) || dryOnly && scene.kind() == Scene.Kind.WATER) return null;
+        var search = new ShotSearch(scene, bearing, config, history.lastType(), random);
+        search.prioritize(history);
+        Geometry environment = geometry.forScene(scene);
+        Shot shot = search.next(environment);
+        if (shot == null || !shot.inRange(anchor) || score(shot, environment) < STRONG_VIEW) return null;
+        return new ShotPlanner.Plan(shot, scene);
     }
 
     private double score(Shot shot, Geometry geometry) {
