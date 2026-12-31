@@ -107,7 +107,9 @@ public final class CinematicSession {
             // A wildlife view can have one ordinary backup. Check both against the world as it is now.
             while (pending.ready()) {
                 var plan = pending.takePrepared();
-                if (!geometry.available(plan.scene(), plan.shot().start())) continue;
+                // WildlifeShot validates a drift against the live aim. The prepared aim may already crop it.
+                boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
+                if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
                 if (commit(plan, time, fading)) return current;
                 if (plan.scene().animal() != null) continue;
                 if (shot == null || !adaptiveTravel()) return end();

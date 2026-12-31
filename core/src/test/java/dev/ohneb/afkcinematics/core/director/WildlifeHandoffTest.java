@@ -2,6 +2,7 @@ package dev.ohneb.afkcinematics.core.director;
 
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
@@ -85,6 +86,40 @@ class WildlifeHandoffTest {
         var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, history, random);
         assertEquals(Scene.Kind.PLAYER, planner.next(world).scene().kind());
         assertEquals(0, world.encounters);
+    }
+
+    @Test void onlyDriftCanReacquireAnAnimalThatMovedOutsideThePreparedComposition() {
+        var lens = Projection.perspective(30, .5, true);
+        var close = new Scene(FOX.focus(), new Vec(8, 1.7, -5), FOX.kind(), FOX.interest(), FOX.animal());
+        for (var style : new Shot.Type[]{Shot.Type.DRIFT, Shot.Type.STILL}) {
+            var world = new World() {
+                @Override public Scene wildlife(Vec anchor, double bearing, String excluded, int probe) {
+                    encounters++;
+                    return close;
+                }
+
+                @Override public boolean available(Scene scene, Vec eye) {
+                    if (scene.animal() == null) return true;
+                    var animal = wildlifeTarget(scene, eye);
+                    return animal != null && lens.fits(Pose.lookingAt(eye, scene.focus()), animal.center(),
+                        animal.width() * .5, animal.height() * .5, .95);
+                }
+            };
+            var session = session(world, CinematicConfig.Transition.CUT, style);
+            session.viewport(30, .5, true, .4, 1.3);
+            long now = advanceTo(session, 3, 0);
+            for (int i = 0; i < 119; i++) {
+                session.tick(now += TICK);
+                assertNotNull(session.frame(now));
+            }
+            assertEquals(1, world.encounters);
+            world.target = close.focus().add(new Vec(.5, 0, 0));
+            assertFalse(world.available(close, close.vantage()), "The old aim must crop the animal");
+            session.tick(now += TICK);
+            assertNotNull(session.frame(now));
+            assertEquals(4, session.take());
+            assertEquals(style == Shot.Type.DRIFT ? world.target : LAND.focus(), session.focus(), style.name());
+        }
     }
 
     @Test void theFirstFrameReacquiresTheAnimalAndLaterFramesEaseTowardIt() {
@@ -184,9 +219,9 @@ class WildlifeHandoffTest {
         }
     }
 
-    @Test void aStaleWildlifeCandidateHasAnOrdinaryViewReadyAtTheDeadline() {
+    @Test void aDisappearingDriftTargetHasAnOrdinaryViewReadyAtTheDeadline() {
         var world = new World();
-        var session = session(world);
+        var session = tracking(world);
         long started = advanceTo(session, 3, 0);
         for (long now = started + TICK; now < started + 6_000_000_000L; now += TICK) {
             session.tick(now);
