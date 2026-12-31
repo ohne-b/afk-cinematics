@@ -1,7 +1,10 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.scenery;
 
-import dev.ohneb.afkcinematics.core.SurfaceProbe.Column;
-import dev.ohneb.afkcinematics.core.SurfaceProbe.Cover;
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.scenery.SurfaceProbe.Column;
+import dev.ohneb.afkcinematics.core.scenery.SurfaceProbe.Cover;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

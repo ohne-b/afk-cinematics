@@ -1,5 +1,7 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.scenery;
 
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Vec;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 

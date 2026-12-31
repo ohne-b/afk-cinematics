@@ -1,13 +1,13 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.LocalProbe;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
-import dev.ohneb.afkcinematics.core.SurfaceProbe;
-import dev.ohneb.afkcinematics.core.SurfaceProbe.Column;
-import dev.ohneb.afkcinematics.core.SurfaceProbe.Cover;
 import dev.ohneb.afkcinematics.core.Vec;
-import dev.ohneb.afkcinematics.core.ViewQuality;
+import dev.ohneb.afkcinematics.core.scenery.LocalProbe;
+import dev.ohneb.afkcinematics.core.scenery.SurfaceProbe;
+import dev.ohneb.afkcinematics.core.scenery.SurfaceProbe.Column;
+import dev.ohneb.afkcinematics.core.scenery.SurfaceProbe.Cover;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;

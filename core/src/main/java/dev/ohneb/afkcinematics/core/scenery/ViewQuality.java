@@ -1,4 +1,8 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.scenery;
+
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** Ranks a three-by-three depth grid; safety is checked separately. */
 public final class ViewQuality {

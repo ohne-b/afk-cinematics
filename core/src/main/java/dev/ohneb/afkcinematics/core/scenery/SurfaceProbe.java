@@ -1,4 +1,7 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.scenery;
+
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Vec;
 
 import java.util.List;
 

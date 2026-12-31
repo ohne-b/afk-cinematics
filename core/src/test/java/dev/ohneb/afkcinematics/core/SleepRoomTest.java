@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.core;
 
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.Random;

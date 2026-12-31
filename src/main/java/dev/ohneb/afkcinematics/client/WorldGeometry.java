@@ -4,7 +4,7 @@ import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
-import dev.ohneb.afkcinematics.core.ViewQuality;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;

@@ -1,4 +1,8 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.scenery;
+
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Vec;
 
 /** Search in both directions at each viewpoint above, below and alongside the player. */
 public record LocalProbe(Vec vantage, Vec direction) {

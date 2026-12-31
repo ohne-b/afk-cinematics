@@ -1,8 +1,8 @@
 package dev.ohneb.afkcinematics.core;
 
 /** Visible half-width and half-height at unit depth, after the letterbox crop. */
-record Projection(double horizontal, double vertical) {
-    static Projection perspective(double fov, double aspect, boolean bars) {
+public record Projection(double horizontal, double vertical) {
+    public static Projection perspective(double fov, double aspect, boolean bars) {
         double slope = Math.tan(Math.toRadians(fov) * .5);
         return new Projection(slope * aspect, slope * (bars ? 1 - 2 * Letterbox.BAR_HEIGHT : 1));
     }
@@ -22,20 +22,20 @@ record Projection(double horizontal, double vertical) {
         return Math.max(across, upright);
     }
 
-    record Axes(Vec forward, Vec right, Vec up) {
-        static Axes of(Pose pose) {
+    public record Axes(Vec forward, Vec right, Vec up) {
+        public static Axes of(Pose pose) {
             double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());
             double sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
             return new Axes(new Vec(-sy * cp, -sp, cy * cp), new Vec(cy, 0, sy), new Vec(-sy * sp, cp, cy * sp));
         }
     }
 
-    Vec ray(Axes axes, double x, double y) {
+    public Vec ray(Axes axes, double x, double y) {
         Vec direction = axes.forward.add(axes.right.scale(horizontal * x)).add(axes.up.scale(vertical * y));
         return direction.scale(1 / direction.length());
     }
 
-    boolean fits(Pose camera, Vec center, double halfWidth, double halfHeight, double fill) {
+    public boolean fits(Pose camera, Vec center, double halfWidth, double halfHeight, double fill) {
         Axes axes = Axes.of(camera);
         Vec offset = center.subtract(camera.position());
         return fitsAxis(axes.forward, axes.right, horizontal * fill, offset, halfWidth, halfHeight)
