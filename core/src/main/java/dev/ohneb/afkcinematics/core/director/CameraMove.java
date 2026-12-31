@@ -17,11 +17,17 @@ final class CameraMove {
     private final boolean scenery, aerial, water;
     private final double amount, side, radius, minRadius, maxRadius;
 
-    static Shot compose(Scene scene, Shot.Type type, Vec offset, double closeDistance,
+    static Shot compose(Scene scene, Shot.Type type, Vec offset, Vec facing, double closeDistance,
                         CinematicConfig config, Random random) {
-        if (Math.hypot(offset.x(), offset.z()) < (scene.scenery() ? .3 : 1.25)) return null;
+        double radius = Math.hypot(offset.x(), offset.z());
+        if (radius < (scene.scenery() ? .3 : 1.25)) return null;
         double amount = config.motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
-        var move = new CameraMove(scene, type, offset, closeDistance, amount, random.nextBoolean() ? 1 : -1);
+        double side = random.nextBoolean() ? 1 : -1;
+        // A long push from a profile can wrap behind the head. Prefer the tangent
+        // that brings the eyes into view, keeping both directions for head-on shots.
+        if (type == Shot.Type.PORTRAIT && Math.abs(offset.dot(facing)) < radius * .75)
+            side = Math.copySign(1, offset.rotateY(90).dot(facing));
+        var move = new CameraMove(scene, type, offset, closeDistance, amount, side);
         double sweep = type == Shot.Type.ARC ? 58 + random.nextDouble() * 18 : 0;
         double duration = random.nextDouble(config.pace.minimumSeconds, config.pace.maximumSeconds);
         Shot take = move.path(sweep, duration);

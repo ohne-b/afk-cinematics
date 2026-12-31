@@ -130,7 +130,7 @@ final class ShotSearch {
         boolean portrait = type == Shot.Type.PORTRAIT;
         Vec offset = portrait ? portraits.get(view % portraits.size()) : offsets.get(view);
         double near = portrait ? minimumDistance / distanceScale : Math.max(5.5, minimumDistance);
-        Shot candidate = CameraMove.compose(scene, type, offset, near, config, random);
+        Shot candidate = CameraMove.compose(scene, type, offset, facing, near, config, random);
         if (candidate == null) return null;
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);
         boolean clear = scene.scenery()

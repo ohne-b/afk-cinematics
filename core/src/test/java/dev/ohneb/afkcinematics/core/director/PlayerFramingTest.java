@@ -43,7 +43,7 @@ class PlayerFramingTest {
         config.pace = CinematicConfig.Pace.LONG;
         for (int bearing = 0; bearing < 360; bearing += 30) {
             Shot orbit = CameraMove.compose(scene, Shot.Type.ARC, EYE.subtract(SUBJECT).rotateY(bearing),
-                5.5, config, new Random(bearing));
+                new Vec(0, 0, 1), 5.5, config, new Random(bearing));
             for (double aspect : new double[]{.5, 1, 16.0 / 9, 3.5}) {
                 for (double fov : new double[]{30, 70, 110, 140}) {
                     PlayerFraming screen = screen(fov, aspect);

@@ -63,10 +63,29 @@ class PortraitTest {
         for (int seed = 0; seed < 32; seed++) {
             Shot shot = opening(config, seed);
             assertTrue(shot.start().z() > SUBJECT.z());
+            assertTrue(shot.end().z() > SUBJECT.z(), "The camera wrapped behind the face");
             assertTrue(shot.start().distance(SUBJECT) < 4.6);
             assertTrue(shot.start().distance(SUBJECT) > shot.end().distance(SUBJECT) + .3);
             double turn = Math.IEEEremainder(shot.sample(shot.duration()).yaw() - shot.sample(0).yaw(), 360);
             assertTrue(Math.abs(turn) > 16 && Math.abs(turn) < 36);
+        }
+    }
+
+    @Test void aProfilePushTurnsTowardTheFaceAtAnyBearing() {
+        var config = portrait();
+        config.pace = CinematicConfig.Pace.LONG;
+        var scene = new Scene(SUBJECT, ENTRY.position(), Scene.Kind.PLAYER, 0);
+        for (double bearing : new double[]{0, -180, 90, 43}) {
+            for (int seed = 0; seed < 32; seed++) {
+                var shot = new ShotSearch(scene, bearing, config, null, new Random(seed)).next(OPEN);
+                Vec start = shot.start().subtract(SUBJECT).rotateY(-bearing);
+                Vec end = shot.end().subtract(SUBJECT).rotateY(-bearing);
+                if (Math.abs(start.x()) > start.z()) {
+                    double first = Math.atan2(Math.abs(start.x()), start.z());
+                    double last = Math.atan2(Math.abs(end.x()), end.z());
+                    assertTrue(last < first, "A profile turned away from the face");
+                }
+            }
         }
     }
 
