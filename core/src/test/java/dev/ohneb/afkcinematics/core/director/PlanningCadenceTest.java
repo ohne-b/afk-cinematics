@@ -64,37 +64,46 @@ class PlanningCadenceTest {
     }
 
     @Test void mixedSearchMakesTimeForAClearLandscapeWhenEveryPlayerAngleIsBlocked() {
-        for (long step : new long[]{900_000_000L, 500_000_000L, 250_000_000L, 100_000_000L}) {
-            var world = new Landscape() {
-                int attempts;
-                @Override public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
-                    probes++;
-                    return probe == 0 ? RIDGE : null;
-                }
-                @Override public boolean valid(Shot shot, Vec entry, Vec... subjects) {
-                    attempts++;
-                    return shot.focusStart().y() > 2;
-                }
-            };
-            var config = new CinematicConfig();
-            config.pace = CinematicConfig.Pace.QUICK;
-            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
-            Pose last = null;
-            int take = 0;
-            for (long now = 0; now < 120_000_000_000L; now += step) {
-                int before = world.attempts + world.probes;
-                session.tick(now);
-                assertTrue(world.attempts + world.probes - before <= 8);
-                Pose pose = session.frame(now);
-                assertFalse(session.ended());
-                if (pose != null && session.take() == take && session.type() != Shot.Type.STILL)
-                    assertNotEquals(last, pose, "Frozen " + session.type() + " at " + now + " with tick " + step);
-                last = pose;
-                take = session.take();
-            }
-            assertTrue(take >= 10, "Too few Quick takes with tick " + step);
-            assertTrue(world.attempts > take * 3, "Never tried the obstructed player");
+        for (long step : new long[]{900_000_000L, 500_000_000L, 250_000_000L, 100_000_000L, 50_000_000L}) {
+            verifyMixedFallback(step, 32);
+            verifyMixedFallback(step, 6);
+            verifyMixedFallback(step, 1);
         }
+    }
+
+    private static void verifyMixedFallback(long step, double halfWidth) {
+        var world = new Landscape() {
+            int attempts;
+            @Override public boolean clear(Vec from, Vec to, double margin) {
+                return Math.max(Math.abs(from.x()), Math.abs(to.x())) + margin < halfWidth;
+            }
+            @Override public Scene scenery(Vec anchor, Pose original, double bearing, int probe) {
+                probes++;
+                return probe == 0 ? RIDGE : null;
+            }
+            @Override public boolean valid(Shot shot, Vec entry, Vec... subjects) {
+                attempts++;
+                return shot.focusStart().y() > 2 && super.valid(shot, entry, subjects);
+            }
+        };
+        var config = new CinematicConfig();
+        config.pace = CinematicConfig.Pace.QUICK;
+        var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
+        Pose last = null;
+        int take = 0;
+        for (long now = 0; now < 120_000_000_000L; now += step) {
+            int before = world.attempts + world.probes;
+            session.tick(now);
+            assertTrue(world.attempts + world.probes - before <= 8);
+            Pose pose = session.frame(now);
+            assertFalse(session.ended());
+            if (pose != null && session.take() == take && session.type() != Shot.Type.STILL)
+                assertNotEquals(last, pose, "Frozen " + session.type() + " at " + now + " with tick " + step);
+            last = pose;
+            take = session.take();
+        }
+        assertTrue(take >= 10, "Too few Quick takes with tick " + step);
+        assertTrue(world.attempts > take * 3, "Never tried the obstructed player");
     }
 
     @Test void anOrdinaryClearViewIsKeptInReserveUntilTheDeadline() {

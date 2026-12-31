@@ -14,7 +14,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
-/** Try each eligible move at a viewpoint before moving on to another angle. */
+/** Order eligible moves and viewpoints for one subject or landmark. */
 final class ShotSearch {
     private static final double[] SCENERY_ANGLES = {0, 30, -30, 60, -60, 90, -90, 135, -135, 180};
     private static final List<Double> PLAYER_ANGLES = List.of(25.0, -25.0, 65.0, -65.0, 115.0, -115.0, 155.0, -155.0);
@@ -30,6 +30,7 @@ final class ShotSearch {
     private final Random random;
     private final double distanceScale, minimumDistance;
     private int attempt;
+    private boolean alternateOpening;
 
     ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
         this(scene, bearing, config, last, random, 70);
@@ -90,9 +91,17 @@ final class ShotSearch {
     void prioritize(ShotHistory history) {
         history.prioritize(types);
         if (scene.scenery()) {
-            // Retain a terrain-selected view unless it looks too much like a recent take.
-            // A single usable landmark can still be filmed from more than one direction.
-            if (penalty(offsets.getFirst(), history) >= 5) varyAngles(offsets, history);
+            // In a narrow valley the terrain-selected angle may be the only clear
+            // one. Pair it with a fresh angle instead of ranking it out of reach.
+            Vec terrain = offsets.getFirst();
+            if (penalty(terrain, history) >= 5) {
+                varyAngles(offsets, history);
+                alternateOpening = !offsets.getFirst().equals(terrain);
+                if (alternateOpening) {
+                    offsets.remove(terrain);
+                    offsets.add(1, terrain);
+                }
+            }
             return;
         }
         // Keep the last ring in reserve for cramped rooms. Prefer a three-quarter view of
@@ -108,6 +117,20 @@ final class ShotSearch {
                 int front = PORTRAIT_ANGLES.size();
                 portraits.subList(0, front).sort(byAngle);
                 portraits.subList(front, portraits.size()).sort(byAngle);
+            }
+        }
+    }
+
+    /** After the preferred move, reserve one that needs no sideways room.
+     * Keep history order within that group, including the selected pace and styles. */
+    void reserveStraightMove() {
+        for (int i = 1; i < types.size(); i++) {
+            switch (types.get(i)) {
+                case DOLLY, FLYOVER, FLY_THROUGH, PULL_AWAY, RISING_PASS, DESCENDING_PASS, PAN, STILL -> {
+                    if (i > 1) types.add(1, types.remove(i));
+                    return;
+                }
+                default -> { }
             }
         }
     }
@@ -130,6 +153,8 @@ final class ShotSearch {
     Shot next(Geometry geometry) {
         if (exhausted()) return null;
         int index = attempt++;
+        // Try the same movement at both openings before spending the next style.
+        if (alternateOpening && index < 2 * types.size()) index = (index % 2) * types.size() + index / 2;
         Shot.Type type = types.get(index % types.size());
         int view = index / types.size();
         boolean portrait = type == Shot.Type.PORTRAIT;

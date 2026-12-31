@@ -16,10 +16,11 @@ import java.util.Random;
 /** Rank loaded viewpoints first, then check what the chosen camera actually sees as it moves. */
 final class ScenerySearch {
     private static final int VIEWPOINTS = 4;
+    private static final int EARLY_ATTEMPTS = 4;
     private static final int ATTEMPTS = 25;
     private static final int CLEAR_MOVES = 3;
     private static final double STRONG_VIEW = 4.5;
-    static final int STEPS = Scene.PROBES + VIEWPOINTS * ATTEMPTS;
+    static final int STEPS = Scene.PROBES + EARLY_ATTEMPTS + VIEWPOINTS * ATTEMPTS;
 
     private record Candidate(Scene scene, double score) { }
 
@@ -32,7 +33,7 @@ final class ScenerySearch {
     private final List<Candidate> candidates = new ArrayList<>();
     private final EnumMap<Scene.Kind, Boolean> supported = new EnumMap<>(Scene.Kind.class);
     private int probe, index, attempts, clear;
-    private boolean triedEarly;
+    private int earlyAttempts;
     private ShotSearch moves;
     private ShotPlanner.Plan best;
     private double bestScore = Double.NEGATIVE_INFINITY;
@@ -52,10 +53,8 @@ final class ScenerySearch {
 
     ShotPlanner.Plan next(Geometry geometry, boolean dryOnly, boolean shortOnTime) {
         if (probe < Scene.PROBES) {
-            if (shortOnTime && !triedEarly && probe >= Scene.PROBES / 2) {
-                triedEarly = true;
+            if (moves != null || shortOnTime && earlyAttempts == 0 && probe >= Scene.PROBES / 2)
                 return earlyMove(geometry, dryOnly);
-            }
             Scene scene = geometry.scenery(anchor, original, bearing, probe++);
             if (scene != null && (!dryOnly || scene.kind() != Scene.Kind.WATER)) consider(scene);
             if (probe == Scene.PROBES) candidates.sort(Comparator.comparingDouble(Candidate::score).reversed());
@@ -83,18 +82,25 @@ final class ScenerySearch {
         return exhausted() ? best : null;
     }
 
-    /** Spend one search step on a strong alternative before a short take runs out.
-     * If no new landmark has appeared yet, try another angle on the last one.
-     * A blocked or weak view leaves the rest of the terrain search intact. */
+    /** Try a few openings before a short take runs out. Each still costs one
+     * search step. If no landmark has appeared yet, try the last one again. */
     private ShotPlanner.Plan earlyMove(Geometry geometry, boolean dryOnly) {
         Scene scene = candidates.stream().max(Comparator.comparingDouble(Candidate::score))
             .map(Candidate::scene).orElseGet(history::lastLandscape);
-        if (scene == null || !scene.near(anchor) || dryOnly && scene.kind() == Scene.Kind.WATER) return null;
-        var search = new ShotSearch(scene, bearing, config, history.lastType(), random);
-        search.prioritize(history);
+        if (scene == null || !scene.near(anchor) || dryOnly && scene.kind() == Scene.Kind.WATER) {
+            earlyAttempts = EARLY_ATTEMPTS;
+            return null;
+        }
+        if (earlyAttempts++ == 0) {
+            moves = new ShotSearch(scene, bearing, config, history.lastType(), random);
+            moves.prioritize(history);
+            moves.reserveStraightMove();
+        }
         Geometry environment = geometry.forScene(scene);
-        Shot shot = search.next(environment);
-        return shot != null && shot.inRange(anchor) && rank(shot, scene, environment) ? best : null;
+        Shot shot = moves.next(environment);
+        boolean strong = shot != null && shot.inRange(anchor) && rank(shot, scene, environment);
+        if (best != null || moves.exhausted() || earlyAttempts == EARLY_ATTEMPTS) moves = null;
+        return strong ? best : null;
     }
 
     /** Keep a clear move in reserve while looking for a stronger composition. */
