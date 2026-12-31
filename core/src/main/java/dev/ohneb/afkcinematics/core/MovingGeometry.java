@@ -8,11 +8,11 @@ public final class MovingGeometry implements Geometry {
 
     private final Geometry world;
     private final FollowMotion motion;
+    private final TravelLead lead;
     private final CameraCourse course = new CameraCourse();
     private Scene.Kind activity = Scene.Kind.FLIGHT;
     private boolean frontViews = true;
     private Vec origin, target;
-    private Vec velocity = Vec.ZERO;
     private long updated;
     private double elapsed;
     private Applied previous;
@@ -29,7 +29,12 @@ public final class MovingGeometry implements Geometry {
     private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
     public MovingGeometry(Geometry world, Vec origin, long now) {
+        this(world, origin, now, CinematicConfig.Motion.GENTLE);
+    }
+
+    public MovingGeometry(Geometry world, Vec origin, long now, CinematicConfig.Motion movement) {
         this.world = world;
+        lead = new TravelLead(movement);
         this.origin = this.target = origin;
         motion = new FollowMotion(origin);
         updated = now;
@@ -80,10 +85,7 @@ public final class MovingGeometry implements Geometry {
         }
         Vec arm = previous == null ? null : previous.pose.position().subtract(origin);
         course.update(elapsed, activity.travel(), arm == null ? 10 : Math.hypot(arm.x(), arm.z()));
-        if (elapsed > 0) {
-            Vec measured = origin.subtract(before).scale(1 / step);
-            velocity = velocity.lerp(measured, 1 - Math.exp(-elapsed * 5));
-        }
+        lead.measure(origin.subtract(before), step);
         return true;
     }
 
@@ -121,7 +123,7 @@ public final class MovingGeometry implements Geometry {
             if (recenterOnCut || recover) {
                 motion.reset(target);
                 origin = target;
-                velocity = Vec.ZERO;
+                lead.reset();
                 recenterOnCut = false;
             }
             resetRoute();
@@ -184,7 +186,7 @@ public final class MovingGeometry implements Geometry {
         Vec point = route.closestClear(offset.scale(1 / distance), maximum);
         if (point == null) return null;
         if (!cut) {
-            double movement = activity.walking() ? delta.length() : target.distance(previous.target);
+            double movement = activity.travel() ? delta.length() : target.distance(previous.target);
             Vec step = steering.advance(route, carried, point, movement, elapsed);
             cut = step == null;
             if (!cut) point = step;
@@ -192,6 +194,9 @@ public final class MovingGeometry implements Geometry {
         }
         double reach = point.distance(target);
         extension = Math.min(1, reach / distance);
+        if (activity.travel() && style != null && style.travelOnly() && !style.fixedTravel()) {
+            focus = lead.tracking(route, point, focus);
+        }
         Vec aim = target.lerp(focus, activity.travel() ? Math.min(1, reach / 3) : extension);
         if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
@@ -244,13 +249,13 @@ public final class MovingGeometry implements Geometry {
     }
 
     private Pose planted(TravelRoute route, Vec point, boolean cut) {
-        if (roadside == null) {
-            if (!windowAt(point)) return null;
-            roadside = new RoadsideView(point, origin);
-        }
-        Pose view = roadside.sample(origin, cut ? 0 : elapsed);
+        if (roadside == null && !windowAt(point)) return null;
+        Vec eye = roadside == null ? point : previous.pose.position();
+        Vec aim = projection.frame(eye, target, lead.planted(route), bodyWidth, bodyHeight);
+        if (roadside == null) roadside = new RoadsideView(eye, aim);
+        Pose view = roadside.sample(aim, cut ? 0 : elapsed);
         if (!route.usable(view.position(), 0) || !fits(view, target, .92)) return null;
-        Vec future = target.add(velocity.scale(.8));
+        Vec future = lead.predict(target, .8);
         roadsideLeaving |= view.position().distance(future) > 27
             || !fits(view, future, .72) || !world.visible(view.position(), future);
         return view;
@@ -259,9 +264,9 @@ public final class MovingGeometry implements Geometry {
     boolean fixedWindow(Vec local) { return windowAt(local.rotateY(course.heading()).add(origin)); }
 
     private boolean windowAt(Vec point) {
-        if (!activity.travel() || velocity.length() > 9 || !route(null).usable(point, .15)) return false;
+        if (!activity.travel() || lead.speed() > 9 || !route(null).usable(point, .15)) return false;
         for (int seconds = 0; seconds <= 2; seconds++) {
-            Vec future = target.add(velocity.scale(seconds));
+            Vec future = lead.predict(target, seconds);
             double distance = point.distance(future);
             if (distance < 6 || distance > 26 || !fits(Pose.lookingAt(point, future), future, .65)
                 || !world.visible(point, future, .15)) return false;

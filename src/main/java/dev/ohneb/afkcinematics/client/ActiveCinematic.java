@@ -50,7 +50,7 @@ final class ActiveCinematic {
             rig = null;
             session = new CinematicSession(subject, context.vanillaPose, context.player.getYRot(), config, world, random);
         } else {
-            rig = new MovingGeometry(world.forScene(null), subject, now);
+            rig = new MovingGeometry(world.forScene(null), subject, now, config.motion);
             rig.framing(activity, config.frontTravel);
             course = context.initialBearing();
             if (activity.travel() || manual) rig.course(course);

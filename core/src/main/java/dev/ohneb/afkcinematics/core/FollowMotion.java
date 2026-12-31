@@ -44,7 +44,7 @@ final class FollowMotion {
             if (airborne > .65 || next.y() < groundY - .7) groundY = next.y();
         }
         Vec destination = new Vec(next.x(), groundY, next.z());
-        double horizontalSpring = walking ? 10 : 18;
+        double horizontalSpring = horizontalSpring(walking);
         Axis x = advance(position.x(), velocity.x(), previous.x(), destination.x(), horizontalSpring, seconds);
         double response = walking ? 7 : 10;
         // Keep airborne tracking lag near 1.5 blocks even during a long fall; landings still ease in.
@@ -59,6 +59,11 @@ final class FollowMotion {
         previousHeight = next.y();
         return position;
     }
+
+    private static double horizontalSpring(boolean walking) { return walking ? 10 : 18; }
+
+    /** At constant speed the two damped stages each lag by one response time. */
+    static double lag(boolean walking) { return 2 / horizontalSpring(walking); }
 
     private static Axis advance(double position, double velocity, double from, double to, double spring, double seconds) {
         // Exact critical damping for a linearly moving target, independent of frame rate.
