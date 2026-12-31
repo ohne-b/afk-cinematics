@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.input;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;

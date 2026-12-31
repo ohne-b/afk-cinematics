@@ -3,7 +3,7 @@ package dev.ohneb.afkcinematics.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.ConfigStore;
-import dev.ohneb.afkcinematics.core.IdleTimer;
+import dev.ohneb.afkcinematics.core.input.IdleTimer;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import net.minecraft.client.Camera;

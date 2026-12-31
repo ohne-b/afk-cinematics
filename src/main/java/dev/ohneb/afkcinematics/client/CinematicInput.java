@@ -1,7 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.InputState;
+import dev.ohneb.afkcinematics.core.input.InputState;
 import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;

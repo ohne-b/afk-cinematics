@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.input;
 
 import java.util.HashSet;
 import java.util.Set;

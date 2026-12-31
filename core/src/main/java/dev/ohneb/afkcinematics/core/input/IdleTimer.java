@@ -1,4 +1,4 @@
-package dev.ohneb.afkcinematics.core;
+package dev.ohneb.afkcinematics.core.input;
 
 public final class IdleTimer {
     private long lastActivity = Long.MIN_VALUE;
