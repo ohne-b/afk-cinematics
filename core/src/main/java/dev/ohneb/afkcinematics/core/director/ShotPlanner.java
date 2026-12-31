@@ -111,6 +111,9 @@ final class ShotPlanner {
             prepared.add(plan);
             if (plan.scene().animal() == null) return;
         }
+        // Do not park at the end of a move just to compare more compositions.
+        if (stepsLeft <= budget && scenery != null && scenery.bestClearView() != null)
+            prepared.add(scenery.bestClearView());
     }
 
     boolean ready() { return !prepared.isEmpty(); }

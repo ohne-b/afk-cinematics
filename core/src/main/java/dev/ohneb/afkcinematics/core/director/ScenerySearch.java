@@ -46,6 +46,8 @@ final class ScenerySearch {
         this.random = random;
     }
 
+    ShotPlanner.Plan bestClearView() { return best; }
+
     boolean exhausted() { return probe == Scene.PROBES && index >= Math.min(VIEWPOINTS, candidates.size()); }
 
     ShotPlanner.Plan next(Geometry geometry, boolean dryOnly, boolean shortOnTime) {
@@ -72,13 +74,7 @@ final class ScenerySearch {
         attempts++;
         if (shot != null && shot.inRange(anchor)) {
             clear++;
-            double score = score(shot, environment);
-            if (score > bestScore) {
-                best = new ShotPlanner.Plan(shot, scene);
-                bestScore = score;
-            }
-            // Keep the first strong move in history order. Only compare alternatives for weaker frames.
-            if (score >= STRONG_VIEW) return best;
+            if (rank(shot, scene, environment)) return best;
         }
         if (moves.exhausted() || attempts == ATTEMPTS || clear == CLEAR_MOVES) {
             index++;
@@ -98,8 +94,17 @@ final class ScenerySearch {
         search.prioritize(history);
         Geometry environment = geometry.forScene(scene);
         Shot shot = search.next(environment);
-        if (shot == null || !shot.inRange(anchor) || score(shot, environment) < STRONG_VIEW) return null;
-        return new ShotPlanner.Plan(shot, scene);
+        return shot != null && shot.inRange(anchor) && rank(shot, scene, environment) ? best : null;
+    }
+
+    /** Keep a clear move in reserve while looking for a stronger composition. */
+    private boolean rank(Shot shot, Scene scene, Geometry environment) {
+        double score = score(shot, environment);
+        if (score > bestScore) {
+            best = new ShotPlanner.Plan(shot, scene);
+            bestScore = score;
+        }
+        return score >= STRONG_VIEW;
     }
 
     private double score(Shot shot, Geometry geometry) {

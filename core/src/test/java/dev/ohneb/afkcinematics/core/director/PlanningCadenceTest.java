@@ -97,6 +97,28 @@ class PlanningCadenceTest {
         }
     }
 
+    @Test void anOrdinaryClearViewIsKeptInReserveUntilTheDeadline() {
+        var world = new Landscape() {
+            @Override public double viewQuality(Pose view) { return 4; }
+        };
+        var history = new ShotHistory();
+        Vec eye = RIDGE.vantage();
+        history.add(RIDGE, new Shot(Shot.Type.STILL, eye, eye, eye, RIDGE.focus(), RIDGE.focus(), 6));
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ARC);
+        config.subject = CinematicConfig.Subject.SCENERY;
+        config.pace = CinematicConfig.Pace.QUICK;
+        var planner = new ShotPlanner(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, history, new Random(2));
+        for (int tick = 1; tick < 6; tick++) {
+            planner.prepare(world, 1, 6 - tick);
+            assertFalse(planner.ready(), "Keep looking for a stronger angle while time permits");
+        }
+        planner.prepare(world, 1, 0);
+        assertTrue(planner.ready());
+        assertTrue(world.probes < Scene.PROBES);
+        assertSame(RIDGE, planner.takePrepared().scene());
+    }
+
     @Test void aLatePlayerFallbackCannotStrandTheLastLandscapeProbe() {
         var world = new Landscape() {
             int rejected;
