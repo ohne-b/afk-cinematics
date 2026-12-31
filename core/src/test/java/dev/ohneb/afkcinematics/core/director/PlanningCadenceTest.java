@@ -34,6 +34,28 @@ class PlanningCadenceTest {
         return new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
     }
 
+    @Test void portraitOnlyMixedEntrySkipsAllSceneryProbes() {
+        var world = new Landscape();
+        var config = new CinematicConfig();
+        config.playerShare = 0;
+        config.shots = EnumSet.of(Shot.Type.PORTRAIT);
+        var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
+        session.tick(0);
+        assertEquals(0, world.probes);
+        assertNotNull(session.frame(0));
+        assertEquals(Shot.Type.PORTRAIT, session.type());
+    }
+
+    @Test void incompatibleAfkSelectionStopsWithoutQueryingTerrain() {
+        var world = new Landscape();
+        var config = new CinematicConfig();
+        config.shots = EnumSet.of(Shot.Type.ESCORT, Shot.Type.FLOAT);
+        var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0, config, world, new Random(2));
+        session.tick(0);
+        assertEquals(0, world.probes);
+        assertTrue(session.ended());
+    }
+
     @Test void sparseClientTicksDoNotLeaveTheCameraParkedAtTheEndOfItsPath() {
         for (long step : new long[]{100_000_000L, 250_000_000L, 500_000_000L, 900_000_000L}) {
             Landscape world = new Landscape();

@@ -62,11 +62,14 @@ final class ShotPlanner {
         } else {
             subjects.add(config.subject);
         }
+        // A disabled subject cannot produce a fallback. Avoid probing an entire
+        // landscape before a portrait or visiting every player angle for scenery.
+        subjects.removeIf(subject -> config.afkShots(subject == Subject.SCENERY).isEmpty());
         if (!chooseWildlife(activity)) animalProbe = WILDLIFE_PROBES;
     }
 
     private boolean chooseWildlife(Scene.Kind activity) {
-        if (activity != Scene.Kind.PLAYER || subjects.getFirst() != Subject.SCENERY || !config.wildlife) return false;
+        if (activity != Scene.Kind.PLAYER || subjects.peek() != Subject.SCENERY || !config.wildlife) return false;
         if (config.subject == Subject.MIXED && config.playerShare >= 100) return false;
         boolean supported = config.shots.contains(Shot.Type.DRIFT) || config.shots.contains(Shot.Type.STILL);
         return supported && history.wildlifeReady() && random.nextDouble() < .15;
