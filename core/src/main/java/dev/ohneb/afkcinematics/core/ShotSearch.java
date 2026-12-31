@@ -11,15 +11,13 @@ public final class ShotSearch {
     private static final double[] SCENERY_ANGLES = {0, 30, -30, 60, -60, 90, -90, 135, -135, 180};
     private static final List<Double> PLAYER_ANGLES = List.of(25.0, -25.0, 65.0, -65.0, 115.0, -115.0, 155.0, -155.0);
     private static final List<Double> PLAYER_DISTANCES = List.of(7.0, 10.0, 14.0);
-    private static final double CLOSE_DISTANCE = 5.5;
 
     private final Scene scene;
-    private final CinematicConfig.Motion motion;
-    private final CinematicConfig.Pace pace;
+    private final CinematicConfig config;
     private final List<Shot.Type> types;
     private final List<Vec> offsets = new ArrayList<>();
     private final Random random;
-    private final double distanceScale;
+    private final double distanceScale, closeDistance;
     private int attempt;
 
     public ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random) {
@@ -29,8 +27,8 @@ public final class ShotSearch {
     ShotSearch(Scene scene, double bearing, CinematicConfig config, Shot.Type last, Random random, double baseFov) {
         this.scene = scene;
         distanceScale = scene.scenery() ? 1 : Projection.distanceScale(config.fieldOfView(baseFov));
-        this.motion = config.motion;
-        this.pace = config.pace;
+        this.config = config;
+        closeDistance = scene.scenery() ? 0 : PlayerFraming.closeDistance(config, baseFov);
         this.random = random;
         if (scene.scenery()) {
             Vec offset = scene.vantage().subtract(scene.focus());
@@ -40,9 +38,9 @@ public final class ShotSearch {
             var distances = new ArrayList<>(PLAYER_DISTANCES);
             Collections.shuffle(angles, random);
             Collections.shuffle(distances, random);
-            distances.add(CLOSE_DISTANCE);
+            distances.add(closeDistance);
             for (double radius : distances) {
-                for (double angle : angles) offsets.add(new Vec(0, .55, -radius).rotateY(bearing + angle));
+                for (double angle : angles) offsets.add(new Vec(0, .55, -Math.max(closeDistance, radius)).rotateY(bearing + angle));
             }
         }
         types = stylesFor(scene, config);
@@ -87,7 +85,7 @@ public final class ShotSearch {
         int index = attempt++;
         Shot.Type type = types.get(index % types.size());
         Vec offset = offsets.get(index / types.size());
-        Shot candidate = CameraMove.compose(scene, type, offset, motion, pace, random);
+        Shot candidate = CameraMove.compose(scene, type, offset, closeDistance, config, random);
         if (candidate == null) return null;
         candidate = candidate.scaleAbout(scene.focus(), distanceScale);
         boolean clear = scene.scenery()

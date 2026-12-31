@@ -22,14 +22,13 @@ public final class CinematicSession {
     private Scene.Kind activity;
     private Vec fishingTarget;
     private ReleasedCast releasedCast;
-    private Projection projection;
-    private double bodyWidth, bodyHeight;
+    private PlayerFraming viewport;
 
     private ShotPlanner pending;
     private Advance advance = Advance.SCHEDULED;
     private long shotStarted, handoff, retryAt, previousTick;
     private double tickSeconds = .05;
-    private Shot shot;
+    private Shot shot, framed;
     private Scene scene;
     private Pose current;
     private Vec currentFocus;
@@ -126,15 +125,17 @@ public final class CinematicSession {
     }
 
     private boolean commit(ShotPlanner.Plan plan, long time, boolean fading) {
-        Shot destination = aimed(plan.shot(), plan.scene());
+        // A cut has no connecting sweep. Recheck the new path and its first visible frame.
+        Shot destination = validatedView(plan.shot(), plan.scene());
+        if (destination == null) return false;
         Pose next = destination.sample(0);
         Vec focus = destination.focus(0);
-        // A cut has no connecting sweep. Recheck the new path and its first visible frame.
-        if (!validDestination(destination, plan.scene()) || !valid(next, focus, next.position(), plan.scene())) return false;
+        if (!valid(next, focus, next.position(), plan.scene())) return false;
         boolean queuedNext = shot == null && advance == Advance.NEXT;
         shot = plan.shot();
         scene = plan.scene();
-        history.add(scene, shot);
+        framed = destination;
+        history.add(scene, destination);
         take++;
         current = next;
         currentFocus = focus;
@@ -150,7 +151,11 @@ public final class CinematicSession {
 
     private Pose continueShot(long time) {
         double seconds = (time - shotStarted) / 1e9;
-        Shot active = releasedCast == null ? aimed(shot, scene) : shot;
+        if (framed == null) {
+            framed = validatedView(shot, scene);
+            if (framed == null) return end();
+        }
+        Shot active = fishingView() ? aimAtHook(shot, scene) : framed;
         Pose next = active.sample(seconds);
         Vec focus = active.focus(seconds);
         if (releasedCast != null) {
@@ -204,16 +209,26 @@ public final class CinematicSession {
         if (geometry instanceof MovingGeometry moving) {
             moving.viewport(fov, aspect, bars, width, height);
         } else {
-            projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
-            bodyWidth = Math.max(.3, width);
-            bodyHeight = Math.max(1, height);
+            var lens = Projection.perspective(fov, Math.max(.1, aspect), bars);
+            var next = new PlayerFraming(lens, Math.max(.3, width), Math.max(1, height));
+            if (scene != null && scene.kind() == Scene.Kind.PLAYER && !next.equals(viewport)) framed = null;
+            viewport = next;
         }
     }
 
-    private Shot aimed(Shot candidate, Scene view) {
-        if (projection != null && view.kind() == Scene.Kind.PLAYER && candidate.type() == Shot.Type.PAN)
-            return projection.pan(candidate, subject, bodyWidth, bodyHeight);
-        if (view.kind() != Scene.Kind.FISHING || fishingTarget == null) return candidate;
+    private Shot validatedView(Shot candidate, Scene view) {
+        if (viewport != null && view.kind() == Scene.Kind.PLAYER) {
+            Shot composed = viewport.compose(candidate, subject, bearing);
+            if (validDestination(composed, view)) return composed;
+            // Keep a clear centered take when a neighboring block obstructs only the extra look room.
+            if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
+        }
+        if (view.kind() == Scene.Kind.FISHING) candidate = aimAtHook(candidate, view);
+        return validDestination(candidate, view) ? candidate : null;
+    }
+
+    private Shot aimAtHook(Shot candidate, Scene view) {
+        if (fishingTarget == null) return candidate;
         Vec shift = fishingTarget.subtract(view.focus()).scale(FishingSearch.weight(candidate.type()));
         return new Shot(candidate.type(), candidate.path(),
             candidate.focusStart().add(shift), candidate.focusEnd().add(shift), candidate.duration());

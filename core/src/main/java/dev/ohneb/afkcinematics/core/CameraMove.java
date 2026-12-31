@@ -9,21 +9,21 @@ final class CameraMove {
     private final Shot.Type type;
     private final Vec subject, start, forward, lateral;
     private final boolean scenery, aerial, water;
-    private final double amount, side, radius, maxRadius;
+    private final double amount, side, radius, minRadius, maxRadius;
 
-    static Shot compose(Scene scene, Shot.Type type, Vec offset, CinematicConfig.Motion motion,
-                        CinematicConfig.Pace pace, Random random) {
+    static Shot compose(Scene scene, Shot.Type type, Vec offset, double closeDistance,
+                        CinematicConfig config, Random random) {
         if (Math.hypot(offset.x(), offset.z()) < (scene.scenery() ? .3 : 1.25)) return null;
-        double amount = motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
-        var move = new CameraMove(scene, type, offset, amount, random.nextBoolean() ? 1 : -1);
+        double amount = config.motion == CinematicConfig.Motion.REDUCED ? .3 : 1;
+        var move = new CameraMove(scene, type, offset, closeDistance, amount, random.nextBoolean() ? 1 : -1);
         double sweep = type == Shot.Type.ARC ? 58 + random.nextDouble() * 18 : 0;
-        double duration = pace.minimumSeconds + random.nextDouble() * (pace.maximumSeconds - pace.minimumSeconds);
+        double duration = random.nextDouble(config.pace.minimumSeconds, config.pace.maximumSeconds);
         Shot take = move.path(sweep, duration);
         if (type != Shot.Type.STILL && type != Shot.Type.PAN && take.start().distance(take.end()) < .01) return null;
         return take;
     }
 
-    private CameraMove(Scene scene, Shot.Type type, Vec offset, double amount, double side) {
+    private CameraMove(Scene scene, Shot.Type type, Vec offset, double closeDistance, double amount, double side) {
         this.type = type;
         this.subject = scene.focus();
         this.scenery = scene.scenery();
@@ -31,6 +31,7 @@ final class CameraMove {
         this.water = scene.kind() == Scene.Kind.WATER;
         this.amount = amount;
         this.side = side;
+        minRadius = scenery ? 1.5 : closeDistance;
         maxRadius = aerial ? 24 : scenery ? 12 : 14;
         start = opening(limit(offset));
         radius = Math.hypot(start.x(), start.z());
@@ -45,7 +46,7 @@ final class CameraMove {
             case DESCENDING_PASS, FLYOVER -> water ? offset
                 : new Vec(offset.x(), Math.max(offset.y(), scenery ? 6 : 4), offset.z());
             case REVEAL -> {
-                double scale = Math.min(1, (scenery ? 6 : 5.5) / Math.hypot(offset.x(), offset.z()));
+                double scale = Math.min(1, (scenery ? 6 : minRadius) / Math.hypot(offset.x(), offset.z()));
                 yield new Vec(offset.x() * scale, scenery ? Math.min(offset.y(), .7) : -.35, offset.z() * scale);
             }
             default -> offset;
@@ -159,10 +160,9 @@ final class CameraMove {
     }
 
     private Shot dolly() {
-        double minimum = scenery ? 1.5 : 5.5;
         double travel = (scenery ? 7 : 5.5) * side;
-        if (radius + travel < minimum || radius + travel > maxRadius) travel = -travel;
-        double end = Math.clamp(radius + travel, minimum, maxRadius);
+        if (radius + travel < minRadius || radius + travel > maxRadius) travel = -travel;
+        double end = Math.clamp(radius + travel, minRadius, maxRadius);
         Vec delta = forward.scale((radius - end) * amount);
         // Slow the dolly at the near end, where a block of movement fills more of the frame.
         double bias = end < radius ? .08 : -.08;

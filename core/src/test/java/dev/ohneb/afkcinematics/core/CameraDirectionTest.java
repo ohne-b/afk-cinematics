@@ -11,8 +11,9 @@ class CameraDirectionTest {
     private static final Scene LAND = new Scene(Vec.ZERO, new Vec(0, 2, -12), Scene.Kind.LANDSCAPE, 8);
 
     private static Shot move(Scene scene, Shot.Type type, double radius, CinematicConfig.Pace pace, int seed) {
-        return CameraMove.compose(scene, type, new Vec(0, .55, -radius),
-            CinematicConfig.Motion.GENTLE, pace, new Random(seed));
+        var config = new CinematicConfig();
+        config.pace = pace;
+        return CameraMove.compose(scene, type, new Vec(0, .55, -radius), 5.5, config, new Random(seed));
     }
 
     @Test void orbitsCoverAnExpressiveAngleWithoutPulsingInAndOut() {
