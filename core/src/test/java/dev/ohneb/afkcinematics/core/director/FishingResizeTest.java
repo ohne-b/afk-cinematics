@@ -22,13 +22,14 @@ class FishingResizeTest {
     private static final double WIDE = 16.0 / 9, NARROW = 9.0 / 16;
 
     private static class Shore implements Geometry {
-        boolean blocked;
-        double longestSweep;
+        boolean blocked, tightClearance;
+        double limit = 32, longestSweep;
+        Vec hidden;
         @Override public boolean clear(Vec from, Vec to, double margin) {
             longestSweep = Math.max(longestSweep, from.distance(to));
-            return !blocked;
+            return !blocked && to.length() + margin <= limit && (!tightClearance || margin == 0 || to.length() < 1.25);
         }
-        @Override public boolean visible(Vec from, Vec to, double margin) { return true; }
+        @Override public boolean visible(Vec from, Vec to, double margin) { return !to.equals(hidden); }
     }
 
     private final Shore shore = new Shore();
@@ -100,22 +101,92 @@ class FishingResizeTest {
         }
     }
 
+    @Test void manualFishingKeepsAClearCastWhenOnlyTheExtraTravelMarginIsBlocked() {
+        rig.course(32);
+        var session = prepare(CinematicConfig.Transition.CUT);
+        session.viewport(70, NARROW, true, .6, 1.3);
+        shore.tightClearance = true;
+        for (int tick = 3; tick <= 15; tick++) {
+            assertTrue(rig.follow(PLAYER, tick * TICK, false, true));
+            Pose local = session.frame(tick * TICK);
+            assertFramed(local, NARROW, FLOAT);
+            rig.style(session.type());
+            Pose world = rig.apply(local, session.focus(), session.take(), false, FLOAT);
+            assertFramed(world, NARROW, FLOAT.rotateY(32));
+            assertEquals(1, rig.cuts());
+        }
+    }
+
+    @Test void aMovingAnglerKeepsTheFloatWhenTheFilteredCameraWouldPassBetweenThem() {
+        rig.framing(Scene.Kind.FISHING, true);
+        Vec aim = PLAYER.lerp(FLOAT, .45);
+        var local = Pose.lookingAt(new Vec(8, 1, 4), aim);
+        assertFramed(rig.apply(local, aim, 1, false, FLOAT), WIDE, FLOAT);
+        Vec angler = new Vec(7.5, 0, 0);
+        assertTrue(rig.follow(angler, 1_000_000L, false, true));
+        var world = rig.apply(local, aim, 1, false, FLOAT);
+        assertNotNull(world);
+        var relative = new Pose(world.position().subtract(angler), world.yaw(), world.pitch());
+        assertFramed(relative, WIDE, FLOAT);
+        assertEquals(1, rig.cuts());
+        assertEquals(angler.length(), shore.longestSweep, 1e-10);
+    }
+
+    @Test void aShorterManualArmMustStillFitBothSubjects() {
+        rig.framing(Scene.Kind.FISHING, true);
+        rig.course(0);
+        Vec aim = PLAYER.lerp(FLOAT, .45);
+        var local = Pose.lookingAt(new Vec(9, 1, 4), aim);
+        shore.limit = 8.5;
+        Pose shorter = rig.apply(local, aim, 1, false, FLOAT);
+        assertFramed(shorter, WIDE, FLOAT);
+        assertTrue(shorter.position().length() < shore.limit);
+        shore.limit = 32;
+        assertTrue(rig.follow(PLAYER, TICK, false, true));
+        Pose widening = rig.apply(local, aim, 1, false, FLOAT);
+        assertFramed(widening, WIDE, FLOAT);
+        assertTrue(widening.position().distance(shorter.position()) <= .1001);
+        shore.limit = 1.5;
+        assertNull(rig.apply(local, aim, 2, false, FLOAT));
+        assertEquals(1, rig.cuts());
+    }
+
+    @Test void aHoldStillChecksTheWorldSightlineToTheLiveHook() {
+        rig.framing(Scene.Kind.FISHING, true);
+        rig.course(32);
+        Vec aim = PLAYER.lerp(FLOAT, .45);
+        var local = Pose.lookingAt(new Vec(8, 1, 4), aim);
+        var first = rig.apply(local, aim, 1, false, FLOAT);
+        assertFramed(first, WIDE, FLOAT.rotateY(32));
+        rig.viewport(30, NARROW, true, .6, 1.3);
+        assertEquals(first, rig.apply(local, aim, 1, true, FLOAT));
+        Vec drift = FLOAT.add(new Vec(.1, 0, 0));
+        shore.hidden = drift.rotateY(32);
+        assertNull(rig.apply(local, aim, 1, true, drift));
+    }
+
+    private Pose applied(CinematicSession session, int tick) {
+        assertTrue(rig.follow(PLAYER, tick * TICK, false, true));
+        Pose local = session.frame(tick * TICK);
+        return rig.apply(local, session.focus(), session.take(), session.capturing(), FLOAT);
+    }
+
     @Test void aResizeNeverSkipsEitherOpaqueFrame() {
         var session = prepare(CinematicConfig.Transition.FADE);
-        assertNotNull(session.frame(3 * TICK));
+        assertNotNull(applied(session, 3));
         session.viewport(70, NARROW, true, .6, 1.3);
         for (int tick = 4; tick <= 12; tick++) {
-            assertNotNull(session.frame(tick * TICK));
+            assertNotNull(applied(session, tick));
             assertEquals(1, session.take());
         }
         assertEquals(1, session.fadeOpacity());
         session.coveredFrame();
-        assertFramed(session.frame(13 * TICK), NARROW, FLOAT);
+        assertFramed(applied(session, 13), NARROW, FLOAT);
         assertEquals(2, session.take());
-        session.frame(19 * TICK);
+        assertFramed(applied(session, 19), NARROW, FLOAT);
         assertEquals(1, session.fadeOpacity());
         session.coveredFrame();
-        session.frame(25 * TICK);
+        assertFramed(applied(session, 25), NARROW, FLOAT);
         assertEquals(0, session.fadeOpacity());
     }
 

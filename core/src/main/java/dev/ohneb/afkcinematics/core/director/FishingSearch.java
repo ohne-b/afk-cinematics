@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.core.director;
 
 import dev.ohneb.afkcinematics.core.CameraPath;
+import dev.ohneb.afkcinematics.core.FishingFraming;
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Projection;
@@ -160,7 +161,7 @@ final class FishingSearch {
         for (int i = 0; i <= 4; i++) {
             Pose eye = Pose.lookingAt(path.at(i / 4.0), focus);
             if (!lens.fits(eye, subject, .6, 1.3, .88) || !lens.fits(eye, bobber, .45, .35, .88)
-                || anglerHidesFloat(eye.position(), subject, bobber)) return false;
+                || FishingFraming.anglerHidesFloat(eye.position(), subject, bobber)) return false;
         }
         return true;
     }
@@ -172,22 +173,8 @@ final class FishingSearch {
         return true;
     }
 
-    // Spend the planning margin on ordinary hook drift before requesting a cut.
     static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens) {
-        return lens.fits(pose, subject, .36, 1.26, .98) && lens.fits(pose, bobber, .16, .16, .98)
-            && !anglerHidesFloat(pose.position(), subject, bobber);
-    }
-
-    // Terrain queries exclude the player. Check the closest horizontal approach
-    // of the float's sightline to the standing player's silhouette separately.
-    private static boolean anglerHidesFloat(Vec eye, Vec subject, Vec bobber) {
-        Vec line = eye.subtract(bobber), cast = subject.subtract(bobber);
-        double squared = line.x() * line.x() + line.z() * line.z();
-        double along = line.x() * cast.x() + line.z() * cast.z();
-        if (along <= 0 || along >= squared) return false;
-        double t = along / squared;
-        Vec offset = line.scale(t).subtract(cast);
-        return Math.hypot(offset.x(), offset.z()) < .42 && offset.y() < .7 && offset.y() > -1.2;
+        return FishingFraming.fits(pose, subject, bobber, lens);
     }
 
     private CameraPath move(Shot.Type type, Vec center, Vec arm, int side, double turn) {

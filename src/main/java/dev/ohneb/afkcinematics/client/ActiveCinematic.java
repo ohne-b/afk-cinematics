@@ -163,9 +163,9 @@ final class ActiveCinematic {
         if (pose == null) return null;
         if (rig != null) {
             rig.style(session.type());
-            pose = rig.apply(pose, session.focus(), session.take(), session.capturing());
-            if (pose == null || bobber != null && session.fishingView()
-                && (!rig.sees(pose, bobber) || !rig.sees(pose, Vec.ZERO))) return null;
+            Vec cast = session.fishingView() ? bobber : null;
+            pose = rig.apply(pose, session.focus(), session.take(), session.capturing(), cast);
+            if (pose == null) return null;
         }
         appliedCamera = camera;
         return pose;

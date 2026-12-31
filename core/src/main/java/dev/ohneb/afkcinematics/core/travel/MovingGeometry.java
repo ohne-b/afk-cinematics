@@ -1,5 +1,6 @@
 package dev.ohneb.afkcinematics.core.travel;
 
+import dev.ohneb.afkcinematics.core.FishingFraming;
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Projection;
@@ -114,14 +115,15 @@ public final class MovingGeometry implements Geometry {
         return new Pose(relative(pose.position().subtract(origin)), pose.yaw() - course.heading(), pose.pitch());
     }
 
-    public boolean sees(Pose pose, Vec focus) {
-        return world.visible(pose.position(), focus.rotateY(course.heading()).add(target));
+    public Pose apply(Pose pose, Vec focus, int take, boolean capture) {
+        return apply(pose, focus, take, capture, null);
     }
 
-    public Pose apply(Pose pose, Vec focus, int take, boolean capture) {
+    public Pose apply(Pose pose, Vec focus, int take, boolean capture, Vec bobber) {
         if (pose == null) return null;
         if (capture && previous != null) {
             Vec eye = previous.pose.position();
+            if (bobber != null && !world.visible(eye, worldTarget(bobber))) return null;
             return valid(eye, eye, previous.focus) ? previous.pose : null;
         }
         boolean recover = held && needsCaptureCut();
@@ -141,6 +143,25 @@ public final class MovingGeometry implements Geometry {
         Vec point = course.offset(pose.position(), minimumArm).add(origin);
         Vec aim = focus == null ? null : focus.rotateY(course.heading()).add(activity.travel() ? origin : target);
         Vec from = cut ? null : previous.pose.position();
+        Vec hook = bobber == null ? null : worldTarget(bobber);
+        if (hook != null) {
+            if (aim == null) return null;
+            Pose view = Pose.lookingAt(point, aim);
+            if (!FishingFraming.fits(view, target, hook, projection)) {
+                // A filtered origin can lag behind the angler. Try the real player's offset.
+                // Only an outgoing view under a fade can already be cropped locally.
+                if (FishingFraming.fits(pose, Vec.ZERO, bobber, projection)) {
+                    point = worldTarget(pose.position());
+                    view = Pose.lookingAt(point, aim);
+                    if (!FishingFraming.fits(view, target, hook, projection)) return null;
+                } else if (cut) return null;
+            }
+            // Only a genuinely blocked view should shorten the arm. Once shortened,
+            // keep using travel's gradual extension until the cast is back at full reach.
+            if (extension >= 1 - 1e-8 && valid(cut ? point : from, point, aim) && world.visible(point, hook))
+                return commit(view, aim, take, cut);
+            if (!course.active()) return null;
+        }
         if (!course.active() || aim == null) {
             if (!valid(from == null ? point : from, point, aim)) return null;
             Pose view = aim == null ? new Pose(point, pose.yaw() + course.heading(), pose.pitch()) : Pose.lookingAt(point, aim);
@@ -159,7 +180,11 @@ public final class MovingGeometry implements Geometry {
             roadsideFinished = true;
             route = route(null);
         }
-        return travel(route, point, aim, take);
+        return travel(route, point, aim, take, hook);
+    }
+
+    private Vec worldTarget(Vec offset) {
+        return offset.rotateY(course.heading()).add(target);
     }
 
     private boolean needsCaptureCut() {
@@ -185,7 +210,7 @@ public final class MovingGeometry implements Geometry {
         return new TravelRoute(world, target, origin, from, course.bearing(), activity, frontViews);
     }
 
-    private Pose travel(TravelRoute route, Vec desired, Vec focus, int take) {
+    private Pose travel(TravelRoute route, Vec desired, Vec focus, int take, Vec hook) {
         boolean cut = route.from() == null;
         Vec delta = previous == null ? Vec.ZERO : origin.subtract(previous.origin);
         Vec carried = cut ? desired : route.from().add(delta);
@@ -216,7 +241,9 @@ public final class MovingGeometry implements Geometry {
         Vec aim = target.lerp(focus, activity.travel() ? Math.min(1, reach / 3) : extension);
         if (activity.travel()) aim = projection.frame(point, target, aim, bodyWidth, bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
-        return commit(Pose.lookingAt(point, aim), aim, take, cut);
+        Pose view = Pose.lookingAt(point, aim);
+        if (hook != null && (!FishingFraming.fits(view, target, hook, projection) || !world.visible(point, hook))) return null;
+        return commit(view, aim, take, cut);
     }
 
     private Vec recoverBehind(TravelRoute route, Vec carried, Vec desired, Vec fallback) {
