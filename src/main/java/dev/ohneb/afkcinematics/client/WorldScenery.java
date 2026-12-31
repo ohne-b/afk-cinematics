@@ -176,7 +176,10 @@ final class WorldScenery {
         Vec[] rays = ViewQuality.directions(pose, AfkCinematics.config().fieldOfView(client.options.fov().get()),
             aspect, AfkCinematics.config().letterbox);
         double[] depths = new double[rays.length];
-        for (int i = 0; i < rays.length; i++) depths[i] = depth(level, vantage, rays[i], water);
+        for (int i = 0; i < rays.length; i++) {
+            double distance = depth(level, vantage, rays[i], water);
+            depths[i] = ViewQuality.forwardDepth(rays[4], rays[i], distance);
+        }
         return ViewQuality.score(depths, pose.pitch(), outdoors);
     }
 

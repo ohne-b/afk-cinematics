@@ -12,8 +12,33 @@ class ViewQualityTest {
         assertEquals(0, score(1, 2, 1, 1, 1, 2, 1, 1, 1));
     }
 
+    @Test void aForegroundSilhouetteAddsDepthOnEitherSideOfTheFrame() {
+        double plain = score(32, 32, 32, 21, 21, 21, 7, 7, 7);
+        double left = score(7, 32, 32, 6, 23, 32, 4, 12, 10);
+        double right = score(32, 32, 7, 32, 23, 6, 10, 12, 4);
+        assertEquals(left, right, 1e-12);
+        assertTrue(left > plain + 1);
+        assertTrue(plain > score(32, 32, 32, 32, 3, 32, 6, 6, 6) + 1);
+        assertTrue(plain > score(32, 32, 32, 32, 32, 32, 32, 32, 32) + 1);
+    }
+
+    @Test void aFlatWallDoesNotGainParallaxFromTheLens() {
+        var pose = new Pose(new Vec(3, -2, 0), 145, 18);
+        for (double aspect : new double[]{.5, 16.0 / 9, 21.0 / 9}) {
+            Vec[] rays = ViewQuality.directions(pose, 85, aspect, true);
+            for (Vec ray : rays) {
+                double distance = 10 / ray.dot(rays[4]);
+                assertEquals(10, ViewQuality.forwardDepth(rays[4], ray, distance), 1e-12);
+                assertEquals(-1, ViewQuality.forwardDepth(rays[4], ray, -1));
+                assertEquals(ViewQuality.RANGE, ViewQuality.forwardDepth(rays[4], ray, ViewQuality.RANGE));
+            }
+        }
+    }
+
     @Test void invalidSamplesDoNotBecomeAnInfiniteScore() {
         assertTrue(Double.isFinite(score(32, 32, 32, Double.NaN, 12, Double.POSITIVE_INFINITY, 4, 4, 4)));
+        assertEquals(score(32, 32, 32, -1, 16, 16, 2, 2, 2),
+            score(32, 32, 32, Double.POSITIVE_INFINITY, 16, 16, 2, 2, 2));
         assertEquals(score(32, 32, 32, 32, 32, 32, 6, 6, 6), score(64, 64, 64, 64, 64, 64, 6, 6, 6));
     }
 
