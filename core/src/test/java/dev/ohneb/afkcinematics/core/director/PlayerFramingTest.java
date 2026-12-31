@@ -83,6 +83,35 @@ class PlayerFramingTest {
         }
     }
 
+    @Test void smallRipplesSettleAndVerticalDriftTiltsWithoutMovingTheCamera() {
+        var screen = screen(30, .5);
+        Shot composed = screen.compose(STILL, SUBJECT, 0);
+        assertSame(composed, screen.follow(composed, SUBJECT, SUBJECT));
+        Vec ripple = SUBJECT.add(new Vec(0, .02, 0));
+        Shot settled = screen.follow(composed, SUBJECT, ripple);
+        assertTrue(settled.focusStart().distance(composed.focusStart()) < .001);
+        Vec lower = SUBJECT.add(new Vec(0, -1.5, 0));
+        Shot tilted = screen.follow(composed, SUBJECT, lower);
+        assertSame(composed.path(), tilted.path());
+        assertTrue(tilted.sample(0).pitch() > composed.sample(0).pitch() + 10);
+        assertTrue(screen.lens().fits(tilted.sample(0), lower, WIDTH, HEIGHT, .98));
+    }
+
+    @Test void anApproachingBodyOnlyPushesBackAsFarAsTheLensRequires() {
+        var screen = screen(30, .5);
+        Shot composed = screen.compose(STILL, SUBJECT, 0);
+        Vec previous = EYE;
+        for (int step = 1; step <= 40; step++) {
+            Vec live = SUBJECT.add(new Vec(.05 * step, 0, 0));
+            Shot actual = screen.follow(composed, SUBJECT, live);
+            assertTrue(screen.lens().fits(actual.sample(0), live, WIDTH, HEIGHT, .98));
+            assertTrue(previous.distance(actual.start()) < .06);
+            previous = actual.start();
+        }
+        assertTrue(previous.distance(EYE) > .5);
+        assertTrue(previous.distance(EYE) < 2);
+    }
+
     @Test void aWallBesideTheActorCanRemoveLookRoomButNeverHideTheActor() {
         var world = new Geometry() {
             boolean actorBlocked;

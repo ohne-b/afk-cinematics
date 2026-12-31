@@ -27,13 +27,25 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
         if (viewport != null) {
             Shot composed = viewport.compose(candidate, subject, bearing);
             if (composed == null) return null;
-            if (PlayerFraming.clear(environment, composed, subject)) return composed;
+            if (clearPlayer(environment, composed, viewport)) return composed;
             // A shortened pan cannot fall back to its original, wider endpoints.
             if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
             Shot compact = viewport.compact(composed, subject);
-            if (compact != null && PlayerFraming.clear(environment, compact, subject)) return compact;
+            if (compact != null && clearPlayer(environment, compact, viewport)) return compact;
         }
-        return PlayerFraming.clear(environment, candidate, subject) ? candidate : null;
+        return clearPlayer(environment, candidate, viewport) ? candidate : null;
+    }
+
+    private boolean clearPlayer(Geometry environment, Shot shot, PlayerFraming viewport) {
+        Vec live = geometry.playerSubject(subject);
+        Shot actual = viewport == null ? shot : viewport.follow(shot, subject, live);
+        return actual.inRange(live) && PlayerFraming.clear(environment, actual, subject);
+    }
+
+    Shot playerFrame(Shot framed, PlayerFraming viewport) {
+        // Always start from the composed take. Reapplying last frame's offset would
+        // accumulate movement even after the player came to rest.
+        return viewport.follow(framed, subject, geometry.playerSubject(subject));
     }
 
     boolean clearFrame(Scene view, Shot.Type type, Vec previous, Vec eye, Vec focus) {
@@ -45,7 +57,9 @@ record ShotValidation(Geometry geometry, Vec subject, double bearing) {
         }
         if (!environment.clear(previous, eye) || !environment.visible(eye, focus)) return false;
         if (view.kind() == Scene.Kind.PLAYER) {
-            for (Vec target : environment.playerTargets(subject, type == Shot.Type.PORTRAIT))
+            Vec live = geometry.playerSubject(subject);
+            if (!Scene.inRange(eye, live)) return false;
+            for (Vec target : environment.playerTargets(live, type == Shot.Type.PORTRAIT))
                 if (!target.equals(focus) && !environment.visible(eye, target)) return false;
             return true;
         }

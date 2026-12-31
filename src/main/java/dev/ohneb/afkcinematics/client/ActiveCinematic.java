@@ -24,6 +24,7 @@ final class ActiveCinematic {
     final MovingGeometry rig;
     private final CinematicConfig config;
     private final Vec3 anchor;
+    private final WorldGeometry world;
     private final PlayerContext.Bed bed;
     private Entity vehicle;
     private FishingHook hook;
@@ -39,7 +40,7 @@ final class ActiveCinematic {
         this.config = config;
         anchor = context.player.position();
         Vec subject = context.subject(1);
-        WorldGeometry world = new WorldGeometry(context.world);
+        world = new WorldGeometry(context.world);
         bed = context.player.isSleeping() ? context.bed() : null;
         activity = bed != null ? Scene.Kind.SLEEP : context.activity(manual, Scene.Kind.PLAYER);
         vehicle = context.player.getVehicle();
@@ -143,11 +144,15 @@ final class ActiveCinematic {
         // A hook or mount can disappear after planning and before this frame commits the shot.
         updateActivity();
         updateViewport(client);
-        if (rig == null) return true;
+        if (bed != null) return true;
 
         var player = context.player;
         float partial = context.world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
         Vec subject = context.subject(partial);
+        if (rig == null) {
+            world.renderedPlayer(subject);
+            return true;
+        }
         rig.framing(activity, config.frontTravel);
         if (!rig.follow(subject, now, session.capturing(), grounded())) return false;
         if (!session.capturing() && session.showing() && rig.needsReframe(activity)) session.handoffSoon(now);

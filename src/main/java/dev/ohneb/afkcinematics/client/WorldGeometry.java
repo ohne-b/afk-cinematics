@@ -28,6 +28,7 @@ public final class WorldGeometry implements Geometry {
     private final ClientLevel level;
     private final Medium medium;
     private final WorldGeometry[] views;
+    private Vec renderedPlayer;
     private java.util.List<Mob> animals = java.util.List.of();
 
     public WorldGeometry(ClientLevel level) { this(level, false); }
@@ -119,13 +120,23 @@ public final class WorldGeometry implements Geometry {
 
     @Override public double baseFov() { return Minecraft.getInstance().options.fov().get(); }
 
+    void renderedPlayer(Vec point) { forScene(null).renderedPlayer = point; }
+
+    @Override public Vec playerSubject(Vec original) {
+        Vec live = forScene(null).renderedPlayer;
+        return live == null ? original : live;
+    }
+
     @Override public Vec[] playerTargets(Vec subject, boolean fullBody) {
         var player = Minecraft.getInstance().player;
         if (player == null || player.level() != level) return Geometry.super.playerTargets(subject, fullBody);
-        Vec eyes = point(player.getEyePosition());
+        // The subject is 65% of the way up the rendered body, which can differ
+        // from the latest tick position while the player floats in water.
+        double height = player.getBbHeight();
+        Vec eyes = subject.add(new Vec(0, player.getEyeHeight() - .65 * height, 0));
         if (!fullBody) return new Vec[]{subject, eyes};
         // Check just above the feet so the padded sightline can clear the floor.
-        Vec shins = point(player.position().add(0, .15 * player.getBbHeight(), 0));
+        Vec shins = subject.add(new Vec(0, -.5 * height, 0));
         return new Vec[]{subject, eyes, shins};
     }
 

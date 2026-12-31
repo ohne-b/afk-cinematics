@@ -10,6 +10,9 @@ public interface Geometry {
     default Geometry forScene(Scene scene) { return this; }
     default double baseFov() { return 70; }
 
+    /** Body anchor at the same interpolation instant as the rendered player. */
+    default Vec playerSubject(Vec original) { return original; }
+
     /** Points on the stationary player that must remain visible independently of the aim. */
     default Vec[] playerTargets(Vec subject, boolean fullBody) { return new Vec[]{subject}; }
 

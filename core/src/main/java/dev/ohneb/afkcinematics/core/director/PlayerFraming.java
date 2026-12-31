@@ -13,7 +13,8 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
     private static final int SAMPLES = 8;
 
     static boolean clear(Geometry geometry, Shot shot, Vec subject) {
-        return geometry.valid(shot, shot.start(), geometry.playerTargets(subject, shot.type() == Shot.Type.PORTRAIT));
+        Vec live = geometry.playerSubject(subject);
+        return geometry.valid(shot, shot.start(), geometry.playerTargets(live, shot.type() == Shot.Type.PORTRAIT));
     }
 
     /** A zoomed-in lens needs extra working distance, including the near corner of the body.
@@ -85,6 +86,38 @@ record PlayerFraming(Projection lens, double halfWidth, double halfHeight) {
             } else high = scale;
         }
         return best;
+    }
+
+    /** Re-aim around a drifting body without restarting the take. Keep the path
+     * fixed unless approaching the camera has used up the room in the lens. */
+    Shot follow(Shot shot, Vec original, Vec live) {
+        if (original.equals(live)) return shot;
+        Vec drift = live.subtract(original);
+        // Give small surface ripples room to settle before the camera follows.
+        Vec aim = drift.scale(Pose.ease(drift.length() / .25));
+        Shot aimed = shift(shot, aim, Vec.ZERO);
+        if (fits(aimed, live, .98)) return aimed;
+
+        // Translating the whole move by the drift gives the original composition
+        // exactly. Find the smallest correction that also preserves both ends.
+        double low = 0, high = 1;
+        Shot best = shift(shot, drift, drift);
+        for (int i = 0; i < 8; i++) {
+            double scale = (low + high) * .5;
+            Shot candidate = shift(shot, aim.lerp(drift, scale), drift.scale(scale));
+            if (fits(candidate, live, .98)) {
+                best = candidate;
+                high = scale;
+            } else low = scale;
+        }
+        return best;
+    }
+
+    private static Shot shift(Shot shot, Vec aim, Vec move) {
+        CameraPath p = shot.path();
+        if (!move.equals(Vec.ZERO)) p = new CameraPath(p.start().add(move), p.first().add(move),
+            p.second().add(move), p.end().add(move));
+        return new Shot(shot.type(), p, shot.focusStart().add(aim), shot.focusEnd().add(aim), shot.duration());
     }
 
     private static Vec aim(Vec eye, Vec subject, double room, double lift) {
