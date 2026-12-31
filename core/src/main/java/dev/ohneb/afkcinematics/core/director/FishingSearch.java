@@ -80,6 +80,18 @@ final class FishingSearch {
         return view == VIEWS - 1 ? best : null;
     }
 
+    /** A resize or large change of cast can invalidate a shot after the last tick.
+     * Try both sides of one composition without ranking a full search on the render path. */
+    ShotPlanner.Plan recover(Shot.Type type, Geometry geometry, Projection liveLens) {
+        lens = liveLens;
+        distanceScale = Math.max(.5, Projection.distanceScale(config.fieldOfView(geometry.baseFov())));
+        for (int side = 0; side < 2; side++) {
+            var plan = candidate(type, side, geometry);
+            if (plan != null) return plan;
+        }
+        return null;
+    }
+
     private ShotPlanner.Plan candidate(Shot.Type type, int index, Geometry geometry) {
         Vec line = bobber.subtract(subject);
         double length = Math.hypot(line.x(), line.z());
@@ -148,14 +160,27 @@ final class FishingSearch {
         for (int i = 0; i <= 4; i++) {
             Pose eye = Pose.lookingAt(path.at(i / 4.0), focus);
             if (!lens.fits(eye, subject, .6, 1.3, .88) || !lens.fits(eye, bobber, .45, .35, .88)
-                || anglerHidesFloat(eye.position())) return false;
+                || anglerHidesFloat(eye.position(), subject, bobber)) return false;
         }
         return true;
     }
 
+    static boolean fits(Shot shot, Vec subject, Vec bobber, Projection lens) {
+        for (int i = 0; i <= 4; i++) {
+            if (!fits(shot.sample(shot.duration() * i / 4), subject, bobber, lens)) return false;
+        }
+        return true;
+    }
+
+    // Spend the planning margin on ordinary hook drift before requesting a cut.
+    static boolean fits(Pose pose, Vec subject, Vec bobber, Projection lens) {
+        return lens.fits(pose, subject, .36, 1.26, .98) && lens.fits(pose, bobber, .16, .16, .98)
+            && !anglerHidesFloat(pose.position(), subject, bobber);
+    }
+
     // Terrain queries exclude the player. Check the closest horizontal approach
     // of the float's sightline to the standing player's silhouette separately.
-    private boolean anglerHidesFloat(Vec eye) {
+    private static boolean anglerHidesFloat(Vec eye, Vec subject, Vec bobber) {
         Vec line = eye.subtract(bobber), cast = subject.subtract(bobber);
         double squared = line.x() * line.x() + line.z() * line.z();
         double along = line.x() * cast.x() + line.z() * cast.z();

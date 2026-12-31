@@ -103,6 +103,15 @@ public final class CinematicSession {
         long time = clock.now();
         fade.sample(time);
         boolean fading = shot != null && config.transition == CinematicConfig.Transition.FADE;
+        Pose fishingPose = null;
+        if (fishingView()) {
+            framed = aimAtHook(shot, scene);
+            fishingPose = framed.sample((time - shotStarted) / 1e9);
+            if (!FishingSearch.fits(fishingPose, subject, fishingTarget, fishingLens())) {
+                if (fading && !fade.prepare(time)) return continueShot(time, fishingPose);
+                return recoverFishing(shot.type(), time, fading) ? current : end();
+            }
+        }
         if (readyToCut(time, fading)) {
             // A wildlife view can have one ordinary backup. Check both against the world as it is now.
             while (pending.ready()) {
@@ -114,11 +123,11 @@ public final class CinematicSession {
                 if (plan.scene().animal() != null) continue;
                 if (shot == null || !adaptiveTravel()) return end();
                 deferTravel(time);
-                return continueShot(time);
+                return continueShot(time, fishingPose);
             }
             fade.cancel(time);
         }
-        return shot == null ? null : continueShot(time);
+        return shot == null ? null : continueShot(time, fishingPose);
     }
 
     private boolean readyToCut(long time, boolean fading) {
@@ -132,10 +141,32 @@ public final class CinematicSession {
         return !fading || fade.prepare(time);
     }
 
+    private Projection fishingLens() {
+        if (geometry instanceof MovingGeometry rig) return rig.projection();
+        if (viewport != null) return viewport.lens();
+        return Projection.perspective(config.fieldOfView(geometry.baseFov()), 16.0 / 9, config.letterbox);
+    }
+
+    private boolean recoverFishing(Shot.Type type, long time, boolean fading) {
+        var search = new FishingSearch(subject, fishingTarget, config, history, random);
+        var replacement = search.recover(type, geometry, fishingLens());
+        return replacement != null && begin(replacement, replacement.shot(), time, fading);
+    }
+
     private boolean commit(ShotPlanner.Plan plan, long time, boolean fading) {
         // A cut has no connecting sweep. Recheck the new path and its first visible frame.
-        Shot destination = validatedView(plan.shot(), plan.scene());
-        if (destination == null) return false;
+        Shot candidate = plan.shot();
+        if (plan.scene().kind() == Scene.Kind.FISHING) {
+            if (fishingTarget == null) return false;
+            candidate = aimAtHook(candidate, plan.scene());
+            if (!FishingSearch.fits(candidate, subject, fishingTarget, fishingLens()))
+                return recoverFishing(candidate.type(), time, fading);
+        }
+        Shot destination = validatedView(candidate, plan.scene());
+        return destination != null && begin(plan, destination, time, fading);
+    }
+
+    private boolean begin(ShotPlanner.Plan plan, Shot destination, long time, boolean fading) {
         Pose next = destination.sample(0);
         Vec focus = destination.focus(0);
         if (!valid(next, focus, next.position(), plan.scene())) return false;
@@ -158,15 +189,14 @@ public final class CinematicSession {
         return true;
     }
 
-    private Pose continueShot(long time) {
+    private Pose continueShot(long time, Pose fishingPose) {
         double seconds = (time - shotStarted) / 1e9;
         if (framed == null) {
             framed = validatedView(shot, scene);
             if (framed == null) return end();
         }
-        Shot active = fishingView() ? aimAtHook(shot, scene) : framed;
-        Pose next = active.sample(seconds);
-        Vec focus = active.focus(seconds);
+        Pose next = fishingPose == null ? framed.sample(seconds) : fishingPose;
+        Vec focus = framed.focus(seconds);
         if (wildlife != null) {
             focus = wildlifeFocus(next.position());
             next = Pose.lookingAt(next.position(), focus);
@@ -251,12 +281,11 @@ public final class CinematicSession {
             // Keep a clear centered take when a neighboring block obstructs only the extra look room.
             if (candidate == composed || candidate.type() == Shot.Type.PAN) return null;
         }
-        if (view.kind() == Scene.Kind.FISHING) candidate = aimAtHook(candidate, view);
         return validDestination(candidate, view) ? candidate : null;
     }
 
     private Shot aimAtHook(Shot candidate, Scene view) {
-        if (fishingTarget == null) return candidate;
+        if (fishingTarget == null || fishingTarget.equals(view.focus())) return candidate;
         Vec shift = fishingTarget.subtract(view.focus()).scale(FishingSearch.weight(candidate.type()));
         return new Shot(candidate.type(), candidate.path(),
             candidate.focusStart().add(shift), candidate.focusEnd().add(shift), candidate.duration());
