@@ -245,10 +245,18 @@ public final class CinematicInput {
             || matches(options.keyRight, key) || matches(options.keyJump, key) || matches(options.keyShift, key) || matches(options.keySprint, key);
     }
 
+    private static boolean inventoryBinding(InputConstants.Key key) {
+        var options = Minecraft.getInstance().options;
+        if (matches(options.keyInventory, key) || matches(options.keySwapOffhand, key)
+            || matches(options.keyPickItem, key)) return true;
+        for (var slot : options.keyHotbarSlots) if (matches(slot, key)) return true;
+        return false;
+    }
+
     static boolean fishingUse(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         return !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
-            && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
+            && !matches(options.keyDrop, key) && !movementBinding(key) && !inventoryBinding(key) && allowActivityUse();
     }
 
     private static boolean actionBinding(InputConstants.Key key) {
@@ -258,7 +266,7 @@ public final class CinematicInput {
 
     static boolean gameplayKey(InputConstants.Key key) {
         return store() != null && !key.equals(InputConstants.UNKNOWN) && Minecraft.getInstance().player != null
-            && (movementBinding(key) || actionBinding(key));
+            && (movementBinding(key) || actionBinding(key) || inventoryBinding(key));
     }
 
     private static boolean wakesCamera(InputConstants.Key key) {

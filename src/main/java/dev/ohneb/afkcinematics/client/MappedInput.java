@@ -107,8 +107,15 @@ public final class MappedInput {
 
     private static boolean observePress(InputConstants.Key key, boolean down) {
         if (!down || vanillaUpdates != 0 || suppressed(key)) return false;
+        boolean gameplay = gameplayKey(key);
         if (ownsCamera() && CinematicInput.fishingUse(key)) fishingUse = key;
-        return ownsCamera() || manualControl() || gameplayKey(key);
+        else if (gameplay) gameplayPressed();
+        return gameplay || ownsCamera() || manualControl();
+    }
+
+    private static void gameplayPressed() {
+        AfkCinematics.recordInput();
+        if (ownsCamera() && !manualControl() && !chatting()) queuedWake = true;
     }
 
     private static void blockPress(InputConstants.Key key) {
@@ -152,11 +159,11 @@ public final class MappedInput {
 
     public static boolean blockClick(InputConstants.Key key) {
         if (suppressed(key) || held(key) || inRetainedChat()) return true;
-        if (!mappedWake(key)) return false;
-        // Cancel before vanilla fans a click out to all shared bindings. Wake once per dispatch
-        // so repeated clicks in this burst cannot escape, even if another event ends the view.
-        if (!chatting()) queuedWake = true;
-        return true;
+        // Wake before vanilla dispatches the burst. Movement and inventory clicks still
+        // belong to vanilla. Attack, Use and Drop must be blocked before shared bindings fan out.
+        boolean block = mappedWake(key);
+        if (block || gameplayKey(key) && !CinematicInput.fishingUse(key)) gameplayPressed();
+        return block;
     }
 
     public static void dispatchWake() {

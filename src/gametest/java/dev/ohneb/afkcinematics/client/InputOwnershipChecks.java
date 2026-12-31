@@ -5,6 +5,7 @@ import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.world.item.Items;
 
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
@@ -14,6 +15,7 @@ final class InputOwnershipChecks {
     private InputOwnershipChecks() { }
 
     static void run(ClientGameTestContext context) {
+        inventoryClicks(context);
         preexistingMovement(context);
         restoredMovement(context, false);
         restoredMovement(context, true);
@@ -23,6 +25,39 @@ final class InputOwnershipChecks {
         overlappingMouse(context, true);
         heldToggles(context);
         context.runOnClient(client -> AfkCinematics.stop());
+    }
+
+    private static void inventoryClicks(ClientGameTestContext context) {
+        // Let vanilla dispatch a click-only controller tap, then a press and click.
+        start(context);
+        context.runOnClient(client -> KeyMapping.click(keyboardKey(InputConstants.KEY_2)));
+        context.waitFor(client -> client.player.getMainHandItem().isEmpty(), 40);
+        context.runOnClient(client -> require(!AfkCinematics.ownsCamera(), "A controller hotbar tap left AFK running"));
+
+        start(context);
+        var first = keyboardKey(InputConstants.KEY_1);
+        context.runOnClient(client -> {
+            KeyMapping.set(first, true);
+            KeyMapping.click(first);
+        });
+        context.waitFor(client -> client.player.getMainHandItem().is(Items.SNOWBALL), 40);
+        context.runOnClient(client -> {
+            KeyMapping.set(first, false);
+            require(!AfkCinematics.ownsCamera(), "A controller hotbar press left AFK running");
+        });
+
+        for (boolean keepControl : new boolean[]{false, true}) {
+            if (keepControl) manual(context);
+            else start(context);
+            context.runOnClient(client -> {
+                var swap = client.options.keySwapOffhand;
+                KeyMapping.click(((KeyMappingAccess)swap).afkCinematics$key());
+                MappedInput.dispatchWake();
+                require(AfkCinematics.ownsCamera() == keepControl, "Offhand swap used the wrong camera at dispatch");
+                require(swap.consumeClick() && !swap.consumeClick(), "Offhand swap did not reach vanilla exactly once");
+                AfkCinematics.stop();
+            });
+        }
     }
 
     private static void preexistingMovement(ClientGameTestContext context) {
