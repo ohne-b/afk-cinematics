@@ -192,9 +192,9 @@ public final class AfkCinematics {
 
     private static boolean eligible() {
         Minecraft client = Minecraft.getInstance();
-        if (context == null || !context.current(client) || !config().enabled || !conflict.isEmpty()
-            || screen() != null && !CinematicInput.chatting() || client.isPaused()
-            || !client.isWindowActive() && !config().unfocused) return false;
+        if (context == null || !context.current(client) || !config().enabled || !conflict.isEmpty()) return false;
+        if (screen() != null && !CinematicInput.chatting()) return false;
+        if (client.isPaused() || !client.isWindowActive() && !config().unfocused) return false;
         //? if >=26.2 {
         /*if (client.gui.overlay() != null) return false;
         *///?} else {
@@ -202,13 +202,16 @@ public final class AfkCinematics {
         //?}
         var player = context.player;
         if (!player.isAlive() || player.isSpectator()) return false;
-        if (player.isSleeping()) return config().autoSleep && CinematicInput.bedScreen(screen())
-            && !player.isInLava() && !player.isOnFire() && player.hurtTime == 0
-            && (active == null ? context.sleepWait > 0 && context.bed() != null : sleeping() && active.validActivity());
-        if (sleeping()) return false;
-        if (manualControl()) return true;
-        return !player.isInLava() && !player.isUsingItem() && !player.isOnFire() && player.hurtTime == 0
-            && !CinematicInput.busy(player) && (active == null || active.validActivity());
+        boolean inBed = player.isSleeping();
+        if (active != null && active.sleeping() != inBed) return false;
+        if (!inBed && manualControl()) return true;
+
+        if (player.isInLava() || player.isOnFire() || player.hurtTime != 0) return false;
+        if (inBed) {
+            if (!CinematicInput.bedScreen(screen())) return false;
+            if (active == null) return context.sleepWait > 0 && context.bed() != null;
+        } else if (player.isUsingItem() || CinematicInput.busy(player)) return false;
+        return active == null || active.validActivity();
     }
 
     static void start(boolean manual) {
