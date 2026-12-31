@@ -1,20 +1,18 @@
 package dev.ohneb.afkcinematics.core.director;
 
-import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import org.junit.jupiter.api.Test;
+
 import java.util.EnumSet;
 import java.util.Random;
+
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SessionTimingTest {
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
 
     private static CinematicSession session() {
         var config = new CinematicConfig();

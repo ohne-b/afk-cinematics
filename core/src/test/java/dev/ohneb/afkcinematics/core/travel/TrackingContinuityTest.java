@@ -8,15 +8,12 @@ import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import org.junit.jupiter.api.Test;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TrackingContinuityTest {
     private static final Pose LEAD = new Pose(new Vec(2.75, 1, 5.9), 0, 0);
     private static final Vec AIM = new Vec(0, .2, .75);
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
 
     private static MovingGeometry rig(Geometry world, Scene.Kind kind) {
         var rig = new MovingGeometry(world, Vec.ZERO, 0);

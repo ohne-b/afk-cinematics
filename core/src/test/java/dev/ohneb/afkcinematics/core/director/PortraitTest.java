@@ -12,16 +12,13 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PortraitTest {
     private static final Vec SUBJECT = new Vec(5, 65.17, 7);
     private static final Vec CENTER = SUBJECT.add(new Vec(0, -.27, 0));
     private static final Pose ENTRY = new Pose(SUBJECT, 0, 0);
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
 
     private static CinematicConfig portrait() {
         var config = new CinematicConfig();

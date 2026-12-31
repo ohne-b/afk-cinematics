@@ -13,14 +13,10 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RearTurnTest {
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
-
     @Test void rearOnlyTurnsMakeRoomForTheWholeCorner() {
         for (int fps : new int[]{15, 30, 60, 144}) {
             for (int fov : new int[]{30, 70}) {

@@ -12,15 +12,11 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static dev.ohneb.afkcinematics.core.Vec.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TravelSearchTest {
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec a, Vec b, double margin) { return true; }
-        public boolean visible(Vec a, Vec b, double margin) { return true; }
-    };
-
     @Test void disablingFrontViewsCoversSelectionTurnsAndRecovery() {
         var config = new CinematicConfig();
         config.frontTravel = false;

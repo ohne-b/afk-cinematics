@@ -10,15 +10,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static dev.ohneb.afkcinematics.core.Vec.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TravelTest {
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec a, Vec b, double margin) { return true; }
-        public boolean visible(Vec a, Vec b, double margin) { return true; }
-    };
-
     @Test void walkingJumpsStayInsideTheFrameWhileLandingsAndFallsAreFollowed() {
         var moving = new MovingGeometry(OPEN, ZERO, 0);
         moving.framing(Scene.Kind.FOLLOW, true);

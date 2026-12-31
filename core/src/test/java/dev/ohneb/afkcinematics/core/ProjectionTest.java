@@ -3,14 +3,10 @@ package dev.ohneb.afkcinematics.core;
 import dev.ohneb.afkcinematics.core.travel.MovingGeometry;
 import org.junit.jupiter.api.Test;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectionTest {
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
-
     @Test void allEightCornersFitAcrossNarrowScreensAndObliqueAngles() {
         for (int yaw : new int[]{0, 40, 90, 139, 179, -90}) {
             var rig = new MovingGeometry(OPEN, Vec.ZERO, 0);

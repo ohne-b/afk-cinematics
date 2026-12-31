@@ -1,6 +1,5 @@
 package dev.ohneb.afkcinematics.core.director;
 
-import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
@@ -10,15 +9,12 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CameraMoveTest {
     private static final Vec SUBJECT = new Vec(14, 64, -7);
     private static final Scene LANDSCAPE = new Scene(SUBJECT, SUBJECT.add(new Vec(0, 2, -12)), Scene.Kind.LANDSCAPE, 8);
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
 
     @Test void everyPacePansAcrossTheSubjectAtTheSameSpeed() {
         var config = new CinematicConfig();

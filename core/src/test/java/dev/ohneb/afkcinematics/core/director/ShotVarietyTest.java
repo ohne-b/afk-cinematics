@@ -1,6 +1,5 @@
 package dev.ohneb.afkcinematics.core.director;
 
-import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
@@ -14,14 +13,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShotVarietyTest {
     private static final Pose ENTRY = new Pose(Vec.ZERO, 0, 0);
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec to, double margin) { return true; }
-    };
 
     @Test void anotherRoundChangesMoveOrderWithoutSkippingOrRepeatingAtTheBoundary() {
         verifyRounds(Scene.Kind.PLAYER, EnumSet.of(Shot.Type.ARC, Shot.Type.PAN, Shot.Type.DOLLY, Shot.Type.CRANE));

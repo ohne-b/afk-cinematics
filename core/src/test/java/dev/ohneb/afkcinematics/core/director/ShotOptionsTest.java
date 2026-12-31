@@ -7,17 +7,16 @@ import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import org.junit.jupiter.api.Test;
+
 import java.util.EnumSet;
 import java.util.Random;
+
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShotOptionsTest {
     private static final Vec SUBJECT = new Vec(0, 1, 0);
     private static final Pose ENTRY = new Pose(new Vec(0, 1.6, 0), 0, 0);
-    private static final Geometry OPEN = new Geometry() {
-        public boolean clear(Vec from, Vec to, double margin) { return true; }
-        public boolean visible(Vec from, Vec target, double margin) { return true; }
-    };
 
     @Test void afkAvailabilityAccountsForTheSelectedSubjectAndStillFallback() {
         var config = new CinematicConfig();
