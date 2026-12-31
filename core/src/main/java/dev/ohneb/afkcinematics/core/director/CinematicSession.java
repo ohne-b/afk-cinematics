@@ -106,6 +106,24 @@ public final class CinematicSession {
         long time = clock.now();
         fade.sample(time);
         boolean fading = shot != null && config.transition == CinematicConfig.Transition.FADE;
+        // A resize can invalidate the old angle on the very frame that Next is
+        // ready. Test the live destination before spending a cut on the old view.
+        boolean due = cutDue(time, fading);
+        if (due && (!fading || fade.prepare(time))) {
+            // A wildlife view can have one ordinary backup. Check both against the world as it is now.
+            while (pending.ready()) {
+                var plan = pending.takePrepared();
+                // WildlifeShot validates a drift against the live aim. The prepared aim may already crop it.
+                boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
+                if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
+                if (commit(plan, time, fading)) return current;
+                if (plan.scene().animal() != null) continue;
+                if (shot == null || !adaptiveTravel()) return end();
+                deferTravel(time);
+                break;
+            }
+            fade.cancel(time);
+        }
         if (recompose) {
             Shot adjusted = viewport.fitDistance(shot, subject);
             if (adjusted == null) return end();
@@ -126,33 +144,15 @@ public final class CinematicSession {
                 return recoverFishing(shot.type(), time, fading) ? current : end();
             }
         }
-        if (readyToCut(time, fading)) {
-            // A wildlife view can have one ordinary backup. Check both against the world as it is now.
-            while (pending.ready()) {
-                var plan = pending.takePrepared();
-                // WildlifeShot validates a drift against the live aim. The prepared aim may already crop it.
-                boolean reacquire = viewport != null && plan.scene().animal() != null && plan.shot().type() == Shot.Type.DRIFT;
-                if (!reacquire && !geometry.available(plan.scene(), plan.shot().start())) continue;
-                if (commit(plan, time, fading)) return current;
-                if (plan.scene().animal() != null) continue;
-                if (shot == null || !adaptiveTravel()) return end();
-                deferTravel(time);
-                return continueShot(time, fishingPose);
-            }
-            fade.cancel(time);
-        }
+        if (!due) fade.cancel(time);
         return shot == null ? null : continueShot(time, fishingPose);
     }
 
-    private boolean readyToCut(long time, boolean fading) {
+    private boolean cutDue(long time, boolean fading) {
         boolean turning = shot != null && advance == Advance.SCHEDULED && activity.travel()
             && geometry instanceof MovingGeometry moving && moving.turning();
         long start = fading ? handoff - ShotFade.DURATION : handoff;
-        if (pending == null || !pending.ready() || turning || time < start) {
-            fade.cancel(time);
-            return false;
-        }
-        return !fading || fade.prepare(time);
+        return pending != null && pending.ready() && !turning && time >= start;
     }
 
     private Projection fishingLens() {
