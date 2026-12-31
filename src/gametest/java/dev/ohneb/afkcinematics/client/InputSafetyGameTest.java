@@ -5,6 +5,7 @@ import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -51,6 +52,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             context.waitTicks(20);
             mappedDrops(context);
+            chatToggles(context);
             start(context);
             mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
             var screen = context.computeOnClient(client -> {
@@ -352,5 +354,54 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             require(client.options.keyDrop.isDown() && client.options.keyDrop.consumeClick(), "A fresh mapped Drop was suppressed");
             KeyMapping.set(drop, false);
         });
+    }
+
+    private static void chatToggles(ClientGameTestContext context) {
+        boolean crouch = context.computeOnClient(client -> client.options.toggleCrouch().get());
+        boolean sprint = context.computeOnClient(client -> client.options.toggleSprint().get());
+        try {
+            manual(context);
+            context.runOnClient(client -> {
+                client.options.toggleCrouch().set(true);
+                client.options.toggleSprint().set(true);
+                KeyMapping.resetToggleKeys();
+            });
+            tap(context, InputConstants.KEY_LSHIFT);
+            tap(context, InputConstants.KEY_LCONTROL);
+            context.runOnClient(client -> require(client.options.keyShift.isDown() && client.options.keySprint.isDown(),
+                "The control toggles did not latch"));
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> {
+                require(AfkCinematics.screen() == null && AfkCinematics.manualControl(), "Chat interrupted manual control");
+                require(client.options.keyShift.isDown() && client.options.keySprint.isDown(), "Chat lost a released toggle");
+            });
+            tap(context, InputConstants.KEY_LSHIFT);
+            tap(context, InputConstants.KEY_LCONTROL);
+            context.runOnClient(client -> require(!client.options.keyShift.isDown() && !client.options.keySprint.isDown(),
+                "Chat swallowed a fresh toggle press"));
+
+            key(context, InputConstants.KEY_LSHIFT, InputConstants.PRESS);
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> require(!client.options.keyShift.isDown()
+                && CinematicInput.suppressed(keyboardKey(InputConstants.KEY_LSHIFT)), "Chat restored a physically held toggle"));
+            key(context, InputConstants.KEY_LSHIFT, InputConstants.RELEASE);
+        } finally {
+            context.runOnClient(client -> {
+                if (AfkCinematics.screen() instanceof ChatScreen) AfkCinematics.showScreen(null);
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(crouch);
+                client.options.toggleSprint().set(sprint);
+                AfkCinematics.stop();
+            });
+        }
+    }
+
+    private static void tap(ClientGameTestContext context, int key) {
+        key(context, key, InputConstants.PRESS);
+        key(context, key, InputConstants.RELEASE);
     }
 }

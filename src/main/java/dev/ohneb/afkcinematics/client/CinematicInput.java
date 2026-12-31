@@ -85,6 +85,16 @@ public final class CinematicInput {
     }
     public static boolean chatting() { return allowsChat(screen()); }
 
+    private static boolean toggleEnabled(KeyMapping binding) {
+        var options = Minecraft.getInstance().options;
+        //? if >=1.21.9 {
+        if (binding == options.keyAttack) return options.toggleAttack().get();
+        if (binding == options.keyUse) return options.toggleUse().get();
+        //?}
+        return binding == options.keyShift && options.toggleCrouch().get()
+            || binding == options.keySprint && options.toggleSprint().get();
+    }
+
     public static void screenChanged(Screen next) {
         observeSleep();
         retainedChat = allowsChat(next) ? next : null;
@@ -92,8 +102,10 @@ public final class CinematicInput {
         if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
+        // A toggle can stay down after release. Physical presses were already claimed above.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
-            if (binding.isDown()) INPUT.consume(token(((KeyMappingAccess)binding).afkCinematics$key()));
+            if (binding.isDown() && !binding.isUnbound() && !toggleEnabled(binding))
+                INPUT.consume(token(((KeyMappingAccess)binding).afkCinematics$key()));
         }
         // Vanilla's screen close restores physical key states; quarantine them before that can happen.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
