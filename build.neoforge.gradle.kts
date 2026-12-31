@@ -52,6 +52,7 @@ if (providers.gradleProperty("smokeTest").isPresent) {
     stonecutter.tasks.configureSource(sourceSets["smoke"])
     neoForge.mods { register("ohneb_afk_cinematics_smoke") { sourceSet(sourceSets["smoke"]) } }
     neoForge.runs.named("client") {
+        gameDirectory = file("build/run/smoke")
         systemProperty("afkcinematics.smoke.result", rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath)
         providers.gradleProperty("sceneWorld").orNull?.let { systemProperty("afkcinematics.smoke.world", it) }
     }

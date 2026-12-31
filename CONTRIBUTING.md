@@ -48,10 +48,12 @@ On 1.21.8 it adds Fabrishot for the legacy capture check.
 Shader packs are a separate local check; CI runs that profile without a shader pack.
 `-PambientTest` adds AmbientSounds 6.3.5 / CreativeCore 2.14.11 on Fabric 1.21.11,
 or AmbientSounds 6.3.11 / CreativeCore 2.14.24 on Fabric 26.3, for water-depth checks.
-`-PsmokeTest` makes `runClient` check startup and settings, then exit. Add
+`-PsmokeTest` makes `runClient` check startup and settings in the target's
+`build/run/smoke/` directory, then exit. Add
 `-PsceneWorld=create` to create a flat test world and check player shots, a cramped
 scenery fallback, the rendered camera and unchanged server state. CI runs this on
-NeoForge 1.21.11 and 26.3. `-PsceneWorld=<name>` may reuse a copied test fixture, never a player save.
+NeoForge 1.21.11 and 26.3. `-PsceneWorld=<name>` may reuse a test fixture copied to
+`build/run/smoke/saves/`. Never use a player save.
 The Fabric suite also checks natural terrain and records camera timings in `artifacts/`.
 Use `-PnaturalSeconds=3600` for an hour of continuous scenery validation; the default is 40 seconds.
 Use `-PcinematicCapture=<new-name>` for timestamped frames from a fixed snowy-forest

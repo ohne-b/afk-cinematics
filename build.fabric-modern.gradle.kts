@@ -63,6 +63,7 @@ if (providers.gradleProperty("smokeTest").isPresent) {
         register("ohneb_afk_cinematics_smoke") { sourceSet(sourceSets["smoke"]) }
     }
     loom.runs.named("client") {
+        runDir("build/run/smoke")
         source(sourceSets["smoke"])
         vmArg("-Dafkcinematics.smoke.result=${rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath}")
         providers.gradleProperty("sceneWorld").orNull?.let { vmArg("-Dafkcinematics.smoke.world=$it") }
