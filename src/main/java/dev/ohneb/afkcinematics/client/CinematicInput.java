@@ -245,10 +245,18 @@ public final class CinematicInput {
             && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
     }
 
-    private static boolean wakesCamera(InputConstants.Key key) {
-        if (!ownsCamera() || manualControl()) return false;
+    private static boolean actionBinding(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         return matches(options.keyAttack, key) || matches(options.keyUse, key) || matches(options.keyDrop, key);
+    }
+
+    static boolean gameplayKey(InputConstants.Key key) {
+        return store() != null && !key.equals(InputConstants.UNKNOWN) && Minecraft.getInstance().player != null
+            && (movementBinding(key) || actionBinding(key));
+    }
+
+    private static boolean wakesCamera(InputConstants.Key key) {
+        return ownsCamera() && !manualControl() && actionBinding(key);
     }
 
     public static boolean allowActivityUse() {

@@ -14,12 +14,38 @@ final class InputOwnershipChecks {
     private InputOwnershipChecks() { }
 
     static void run(ClientGameTestContext context) {
+        preexistingMovement(context);
         restoredMovement(context);
         sharedBindings(context);
         overlappingMouse(context, false);
         overlappingMouse(context, true);
         heldToggles(context);
         context.runOnClient(client -> AfkCinematics.stop());
+    }
+
+    private static void preexistingMovement(ClientGameTestContext context) {
+        var back = keyboardKey(InputConstants.KEY_S);
+        context.runOnClient(client -> {
+            AfkCinematics.stop();
+            client.options.keyUp.setDown(true);
+            KeyMapping.set(back, true);
+        });
+        manual(context);
+        openChat(context);
+        closeChat(context);
+        context.runOnClient(client -> {
+            require(!client.options.keyUp.isDown() && !client.options.keyDown.isDown(),
+                "Chat restored controller movement held before manual startup");
+            client.options.keyUp.setDown(false);
+            KeyMapping.set(back, false);
+            client.options.keyUp.setDown(true);
+            KeyMapping.set(back, true);
+            require(client.options.keyUp.isDown() && client.options.keyDown.isDown(),
+                "Manual startup lost the source of a controller hold");
+            client.options.keyUp.setDown(false);
+            KeyMapping.set(back, false);
+            AfkCinematics.stop();
+        });
     }
 
     private static void restoredMovement(ClientGameTestContext context) {

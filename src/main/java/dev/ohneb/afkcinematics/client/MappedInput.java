@@ -15,6 +15,7 @@ import static dev.ohneb.afkcinematics.client.AfkCinematics.ownsCamera;
 import static dev.ohneb.afkcinematics.client.AfkCinematics.stop;
 import static dev.ohneb.afkcinematics.client.CinematicInput.allowActivityUse;
 import static dev.ohneb.afkcinematics.client.CinematicInput.chatting;
+import static dev.ohneb.afkcinematics.client.CinematicInput.gameplayKey;
 import static dev.ohneb.afkcinematics.client.CinematicInput.inRetainedChat;
 import static dev.ohneb.afkcinematics.client.CinematicInput.mappedWake;
 import static dev.ohneb.afkcinematics.client.CinematicInput.matches;
@@ -41,7 +42,9 @@ public final class MappedInput {
 
     static void stopped() {
         queuedWake = false;
-        resetObserved();
+        // Manual startup and bed entry both stop the old view while gameplay controls can be held.
+        if (!PRESSED_KEYS.isEmpty()) PRESSED_KEYS.removeIf(key -> !gameplayKey(key));
+        if (!PRESSED_BINDINGS.isEmpty()) PRESSED_BINDINGS.values().removeIf(key -> !gameplayKey(key));
     }
 
     // Keep only observed controller presses. A toggle's logical state outlives its release.
@@ -81,7 +84,7 @@ public final class MappedInput {
     }
 
     private static boolean observePress(InputConstants.Key key, boolean down) {
-        return down && vanillaUpdates == 0 && (ownsCamera() || manualControl()) && !suppressed(key);
+        return down && vanillaUpdates == 0 && !suppressed(key) && (ownsCamera() || manualControl() || gameplayKey(key));
     }
 
     private static void blockPress(InputConstants.Key key) {
