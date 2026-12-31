@@ -55,19 +55,21 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
                 start(context);
                 context.waitFor(client -> AfkCinematics.showing(), 200);
                 context.waitTicks(2);
-                Pose first = pose(context);
+                Pose first = context.computeOnClient(TestSupport::cameraPose);
                 for (int tick = 0; tick < 40; tick++) {
                     context.runOnClient(client -> {
                         require(AfkCinematics.showing(), "Selected shot stopped: " + type + "\n" + cameraStop);
-                        var position = WorldGeometry.point(camera(client).position());
-                        require(new WorldGeometry(client.level).clear(position, position), "Selected shot clipped terrain: " + type);
+                        var view = cameraPose(client);
+                        var geometry = new WorldGeometry(client.level);
+                        require(geometry.clear(view.position(), view.position()), "Selected shot clipped terrain: " + type);
+                        if (!type.sceneryOnly()) checkPlayerFrame(client, geometry.forScene(null), view);
                         require(WorldGeometry.point(client.player.position()).distance(playerPose.position()) < 0.0001
                             && client.player.getYRot() == playerPose.yaw() && client.player.getXRot() == playerPose.pitch(),
                             "Selected shot changed the player pose: " + type);
                     });
                     context.waitTicks(1);
                 }
-                Pose last = pose(context);
+                Pose last = context.computeOnClient(TestSupport::cameraPose);
                 if (type == Shot.Type.STILL) require(first.position().distance(last.position()) < 0.00001
                     && Math.abs(Math.IEEEremainder(first.yaw() - last.yaw(), 360)) < 0.00001,
                     "Still shot moved after entry: " + first + " -> " + last);
@@ -130,13 +132,6 @@ public final class ShotTypesGameTest implements FabricClientGameTest {
         return context.computeOnClient(client -> {
             require(AfkCinematics.showing(), "Repeated panorama stopped");
             return new PanSample(AfkCinematics.cameraCut(), camera(client).yRot());
-        });
-    }
-
-    private static Pose pose(ClientGameTestContext context) {
-        return context.computeOnClient(client -> {
-            var camera = camera(client);
-            return new Pose(WorldGeometry.point(camera.position()), camera.yRot(), camera.xRot());
         });
     }
 }
