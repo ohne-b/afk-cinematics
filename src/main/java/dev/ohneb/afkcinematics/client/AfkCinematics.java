@@ -33,6 +33,7 @@ public final class AfkCinematics {
     public static final KeyMapping TOGGLE = new KeyMapping("key.ohneb_afk_cinematics.toggle", InputConstants.KEY_F6, CATEGORY);
     public static final KeyMapping SETTINGS = new KeyMapping("key.ohneb_afk_cinematics.settings", InputConstants.UNKNOWN.getValue(), CATEGORY);
     public static final KeyMapping NEXT = new KeyMapping("key.ohneb_afk_cinematics.next", InputConstants.UNKNOWN.getValue(), CATEGORY);
+    private static final int START_WAIT_TICKS = 20;
     private static final IdleTimer IDLE = new IdleTimer();
     private static final Random RANDOM = new Random();
     private static ConfigStore store;
@@ -140,7 +141,7 @@ public final class AfkCinematics {
         if (context == null || !context.current(Minecraft.getInstance()) || !context.sleepChanged()) return;
         stop();
         // The bed data, chat screen and first vanilla camera pose may arrive on different ticks.
-        if (context.player.isSleeping() && config().enabled && config().autoSleep) context.sleepWait = 20;
+        if (context.player.isSleeping() && config().enabled && config().autoSleep) context.sleepWait = START_WAIT_TICKS;
     }
 
     private static void tickPlayer(Minecraft client) {
@@ -148,36 +149,43 @@ public final class AfkCinematics {
         long now = System.nanoTime();
         boolean eligible = eligible();
         CinematicInput.openPendingChat(client, eligible);
-        boolean moving = active != null ? active.canMove() : manualControl() || context.activity(false, null).travel()
-            || context.player.isPassenger();
         boolean inBed = context.player.isSleeping();
-        boolean steady = context.observe(moving || inBed, allowsLook() || inBed);
         if (active != null) {
+            boolean steady = context.observe(inBed || active.canMove(), inBed || allowsLook());
             if (!eligible || !steady) stop();
             else {
                 active.tick(now);
                 if (active.session.ended()) stopInvalidView();
             }
             IDLE.reset(now);
-        } else if (inBed) {
+        } else if (inBed || manualWait > 0) {
+            // A settling sleeper and a manual request both permit movement and look.
+            boolean steady = context.observe(true, true);
             IDLE.reset(now);
-            if (context.sleepWait > 0) {
-                if (eligible && steady && context.vanillaPose != null) start(false);
-                else context.sleepWait--;
-            }
-        } else if (manualWait > 0) {
-            IDLE.reset(now);
-            if (eligible && steady && context.vanillaPose != null) {
-                start(true);
-                manualWait = 0;
-            } else if (--manualWait == 0) {
-                Component problem = startProblem();
-                message(problem.getString().isEmpty() ? Component.translatable("ohneb_afk_cinematics.unavailable") : problem);
-            }
-        } else if (context.activity(false, null) == Scene.Kind.FISHING) {
-            // One automatic entry per cast. Waking cannot restart the same bobber.
-            if (steady && eligible && config().autoFishing
-                && FishingActivity.hook(context.player, context.world) != context.lastCast) start(false);
+            tickPendingStart(inBed, eligible && steady && context.vanillaPose != null);
+        } else tickAutomatic(now, eligible);
+    }
+
+    private static void tickPendingStart(boolean inBed, boolean ready) {
+        if (inBed) {
+            if (context.sleepWait <= 0) return;
+            if (ready) start(false);
+            else context.sleepWait--;
+        } else if (ready) {
+            start(true);
+            manualWait = 0;
+        } else if (--manualWait == 0) {
+            Component problem = startProblem();
+            message(problem.getString().isEmpty() ? Component.translatable("ohneb_afk_cinematics.unavailable") : problem);
+        }
+    }
+
+    private static void tickAutomatic(long now, boolean eligible) {
+        Scene.Kind activity = context.activity(false, null);
+        boolean steady = context.observe(activity.travel() || context.player.isPassenger(), false);
+        if (activity == Scene.Kind.FISHING) {
+            // activity() already verified the live hook. Waking must not restart this cast.
+            if (steady && eligible && config().autoFishing && context.player.fishing != context.lastCast) start(false);
             IDLE.reset(now);
         } else if (IDLE.ready(now, config().idleSeconds, steady && eligible && config().automatic)) start(false);
     }
@@ -227,7 +235,7 @@ public final class AfkCinematics {
         stop();
         if (store == null) return;
         Component problem = startProblem();
-        if (problem.getString().isEmpty()) manualWait = 20;
+        if (problem.getString().isEmpty()) manualWait = START_WAIT_TICKS;
         else message(problem);
     }
 
