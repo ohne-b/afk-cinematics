@@ -62,6 +62,7 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             mappedDrops(context);
             mappedToggle(context);
             restoreSharedSprint(context);
+            controllerChat(context);
             chatToggles(context);
             start(context);
             mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
@@ -523,6 +524,32 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 AfkCinematics.config().keepChat = oldChat;
             });
         }
+    }
+
+    private static void controllerChat(ClientGameTestContext context) {
+        manual(context);
+        context.runOnClient(client -> client.options.keyUp.setDown(true));
+        tap(context, InputConstants.KEY_T);
+        context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+        context.runOnClient(client -> {
+            require(!client.options.keyUp.isDown(), "Chat left mapped movement active");
+            client.options.keyUp.setDown(false);
+            client.options.keyLeft.setDown(true);
+        });
+        tap(context, InputConstants.KEY_ESCAPE);
+        context.runOnClient(client -> {
+            require(AfkCinematics.screen() == null && AfkCinematics.manualControl(), "Mapped movement interrupted chat");
+            client.options.keyUp.setDown(true);
+            require(client.options.keyUp.isDown(), "A mapped release in chat stranded movement");
+            client.options.keyUp.setDown(false);
+            client.options.keyLeft.setDown(true);
+            require(!client.options.keyLeft.isDown(), "Held movement started in chat leaked on close");
+            client.options.keyLeft.setDown(false);
+            client.options.keyLeft.setDown(true);
+            require(client.options.keyLeft.isDown(), "Releasing the chat hold did not restore movement");
+            client.options.keyLeft.setDown(false);
+            AfkCinematics.stop();
+        });
     }
 
     private static void chatToggles(ClientGameTestContext context) {

@@ -65,7 +65,8 @@ public final class CinematicInput {
     }
 
     static boolean busy(LocalPlayer player) {
-        if (!HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty()) return true;
+        // A held controller action prevents idle entry. Chat can consume it during an existing view.
+        if (!ownsCamera() && (!HELD_KEYS.isEmpty() || !HELD_BINDINGS.isEmpty())) return true;
         if (fishingUse == null ? INPUT.held() : INPUT.heldExcept(token(fishingUse))) return true;
         var options = Minecraft.getInstance().options;
         return movementInput(player) || options.keyUp.isDown() || options.keyDown.isDown()
@@ -112,16 +113,18 @@ public final class CinematicInput {
         if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
-        // A toggle can stay down after release. Physical presses were already claimed above.
+        // Preserve the source of each hold. A controller may never send a raw key release.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
-            if (binding.isDown() && !binding.isUnbound() && !toggleEnabled(binding))
-                INPUT.consume(token(((KeyMappingAccess)binding).afkCinematics$key()));
+            if (!binding.isDown() || binding.isUnbound() || toggleEnabled(binding)) continue;
+            var key = ((KeyMappingAccess)binding).afkCinematics$key();
+            if (!suppressed(key)) HELD_BINDINGS.put(binding, key);
         }
         // Quarantine every shared mapping before vanilla restores physical key states.
         // The consumed keys are now known, so a single pass covers all their bindings.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
             var access = (KeyMappingAccess)binding;
-            if (INPUT.consumed(token(access.afkCinematics$key()))) clearBinding(access);
+            var key = access.afkCinematics$key();
+            if (INPUT.consumed(token(key)) || mappedHold(key)) clearBinding(access);
         }
     }
 
@@ -153,7 +156,7 @@ public final class CinematicInput {
         observeSleep();
         long token = token(key);
         if (action == InputConstants.RELEASE) return release(key, token);
-        if (retainedChat != null && screen() == retainedChat) return chatInput(key, action, screenshot);
+        if (inRetainedChat()) return chatInput(key, action, screenshot);
         if (INPUT.consumed(token)) return true;
         if (screenshot && action == InputConstants.PRESS) {
             // Capture handlers read the event directly; shared bindings and repeats stay suppressed.
@@ -166,6 +169,8 @@ public final class CinematicInput {
     }
 
     // The view can end while this chat stays open. Its typed keys still belong to the screen.
+    private static boolean inRetainedChat() { return retainedChat != null && screen() == retainedChat; }
+
     private static boolean chatInput(InputConstants.Key key, int action, boolean screenshot) {
         recordInput();
         long token = token(key);
@@ -305,6 +310,10 @@ public final class CinematicInput {
         return !down && restoring == 0 && Minecraft.getInstance().isWindowActive();
     }
 
+    private static boolean claimMappedPress(InputConstants.Key key) {
+        return restoring == 0 && (inRetainedChat() || wakesCamera(key) && !fishingUse(key));
+    }
+
     public static boolean blockMappedKey(InputConstants.Key key, boolean down) {
         if (HELD_KEYS.contains(key)) {
             if (trustedRelease(down)) HELD_KEYS.remove(key);
@@ -312,10 +321,10 @@ public final class CinematicInput {
         }
         if (!down) return false;
         if (mappedHold(key)) return true;
-        if (restoring > 0 || suppressed(key) || !wakesCamera(key) || fishingUse(key)) return false;
+        if (suppressed(key) || !claimMappedPress(key)) return false;
         HELD_KEYS.add(key);
         clearBindings(key);
-        if (!chatting()) stop();
+        if (!inRetainedChat()) stop();
         return true;
     }
 
@@ -325,17 +334,17 @@ public final class CinematicInput {
         if (HELD_BINDINGS.containsKey(binding)) {
             if (trustedRelease(down)) HELD_BINDINGS.remove(binding);
         } else if (!mappedHold(key) && !suppressed(key)) {
-            if (!down || restoring > 0 || !wakesCamera(key) || fishingUse(key)) return false;
+            if (!down || !claimMappedPress(key)) return false;
             HELD_BINDINGS.put(binding, key);
             clearBindings(key);
-            if (!chatting()) stop();
+            if (!inRetainedChat()) stop();
         }
         clearBinding(access);
         return true;
     }
 
     public static boolean blockMappedClick(InputConstants.Key key) {
-        if (suppressed(key) || mappedHold(key)) return true;
+        if (suppressed(key) || mappedHold(key) || inRetainedChat()) return true;
         if (!wakesCamera(key) || fishingUse(key)) return false;
         // Cancel before vanilla fans a click out to all shared bindings. Wake once per dispatch
         // so repeated clicks in this burst cannot escape, even if another event ends the view.
