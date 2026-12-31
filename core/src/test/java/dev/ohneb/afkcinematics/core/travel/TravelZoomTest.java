@@ -100,6 +100,7 @@ class TravelZoomTest {
             assertTrue(lens.fits(view, center, .3, height / 2, 1), "Cropped at tick " + tick);
             // Standing back up can request a longer arm. Zooming out needs no new cut.
             if (tick != 0 && tick != 20 && tick != 90) assertEquals(cuts, rig.cuts());
+            if (tick == 120) assertTrue(view.pitch() <= previous.pitch(), "Zoom release dipped toward the feet");
             if (tick >= 120) assertTrue(Math.abs(view.pitch() - previous.pitch()) < 2);
             previous = view;
         }

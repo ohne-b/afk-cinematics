@@ -40,7 +40,7 @@ public final class MovingGeometry implements Geometry {
     private Vec zoomBlockedAt;
     private double worldFov = 180, bodyWidth = .8, bodyHeight = 1.3;
     private double playerWidth, playerHeight;
-    private boolean framingFeet;
+    private boolean framingFeet, worldLensNarrower;
     private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
     public MovingGeometry(Geometry world, Vec origin, long now) {
@@ -311,6 +311,12 @@ public final class MovingGeometry implements Geometry {
         double pitch = view.pitch();
         if (framingFeet && !cut) pitch += (previous.pose.pitch() - pitch) * Math.exp(-7 * elapsed);
         Pose framed = projection.frameStanding(view, center, playerWidth * .5, playerHeight * .5, pitch);
+        // A widening lens can release the crown constraint one frame before the
+        // padded frame opens. Never tilt further down while the body already fits.
+        if (worldLensNarrower && framingFeet && !cut && framed.pitch() > previous.pose.pitch()) {
+            Pose level = new Pose(view.position(), view.yaw(), previous.pose.pitch());
+            if (projection.fits(level, center, playerWidth * .5, playerHeight * .5, 1)) framed = level;
+        }
         framingFeet = framed.pitch() > view.pitch() + .001;
         return framed;
     }
@@ -397,6 +403,7 @@ public final class MovingGeometry implements Geometry {
     }
 
     public void viewport(double conservativeFov, double aspect, boolean bars, double width, double height) {
+        worldLensNarrower = worldFov < conservativeFov;
         double fov = Math.min(worldFov, conservativeFov);
         projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
         bodyWidth = Math.max(.6, width);
