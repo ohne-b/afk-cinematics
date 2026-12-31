@@ -2,6 +2,10 @@ package dev.ohneb.afkcinematics.core;
 
 /** Visible half-width and half-height at unit depth, after the letterbox crop. */
 public record Projection(double horizontal, double vertical) {
+    /** The subject and padded half-extents are fractions of the rendered player box. */
+    public static final double PLAYER_ANCHOR = .65;
+    public static final double PLAYER_WIDTH_FACTOR = .6, PLAYER_HEIGHT_FACTOR = .7;
+
     public static Projection perspective(double fov, double aspect, boolean bars) {
         double slope = Math.tan(Math.toRadians(fov) * .5);
         return new Projection(slope * aspect, slope * (bars ? 1 - 2 * Letterbox.BAR_HEIGHT : 1));
@@ -122,6 +126,19 @@ public record Projection(double horizontal, double vertical) {
         double lower = -down - half, upper = -up + half;
         double pitch = fitAngle(Math.toRadians(pose.pitch()), lower, upper);
         return new Pose(pose.position(), pose.yaw(), Math.toDegrees(pitch));
+    }
+
+    /** Preserve the chosen yaw and only tilt down if a tight view needs foot room.
+     * If even the unpadded box cannot fit, keep the head in frame. */
+    public Pose frameStanding(Pose pose, Vec center, double width, double height, double requestedPitch) {
+        Vec offset = center.subtract(pose.position());
+        Pose desired = tilt(new Pose(pose.position(), pose.yaw(), requestedPitch), offset, width, height);
+        if (desired.pitch() <= pose.pitch()) return pose;
+        double angle = Math.toRadians(pose.yaw());
+        double depth = offset.z() * Math.cos(angle) - offset.x() * Math.sin(angle);
+        // Keep the crown just inside the upper plane even at the tightest pitch.
+        double limit = Math.toDegrees(Math.atan(vertical) - Math.atan2(offset.y() + height, depth) - 1e-6);
+        return new Pose(pose.position(), pose.yaw(), Math.clamp(limit, pose.pitch(), desired.pitch()));
     }
 
     public Shot pan(Shot shot, Vec subject, double width, double height) {

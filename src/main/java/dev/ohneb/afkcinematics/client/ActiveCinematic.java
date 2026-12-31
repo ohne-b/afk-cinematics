@@ -2,6 +2,7 @@ package dev.ohneb.afkcinematics.client;
 
 import dev.ohneb.afkcinematics.core.Letterbox;
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.config.CinematicConfig;
@@ -133,8 +134,9 @@ final class ActiveCinematic {
         var window = client.getWindow();
         var player = context.player;
         var mount = player.getVehicle();
-        double width = Math.max(player.getBbWidth(), mount == null ? 0 : mount.getBbWidth()) * .6;
-        double height = Math.max(player.getBbHeight() * .7, mount == null ? 0 : mount.getBbHeight() + .5);
+        double width = Math.max(player.getBbWidth(), mount == null ? 0 : mount.getBbWidth()) * Projection.PLAYER_WIDTH_FACTOR;
+        double height = Math.max(player.getBbHeight() * Projection.PLAYER_HEIGHT_FACTOR,
+            mount == null ? 0 : mount.getBbHeight() + .5);
         session.viewport(config.fieldOfView(WorldLens.narrowest(client)),
             (double)window.getWidth() / Math.max(1, window.getHeight()), config.letterbox, width, height);
     }

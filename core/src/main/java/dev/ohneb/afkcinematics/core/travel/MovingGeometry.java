@@ -39,6 +39,8 @@ public final class MovingGeometry implements Geometry {
     private double minimumArm = 3, zoomArm;
     private Vec zoomBlockedAt;
     private double worldFov = 180, bodyWidth = .8, bodyHeight = 1.3;
+    private double playerWidth, playerHeight;
+    private boolean framingFeet;
     private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
     public MovingGeometry(Geometry world, Vec origin, long now) {
@@ -65,6 +67,7 @@ public final class MovingGeometry implements Geometry {
 
     private void resetRoute() {
         steering.reset();
+        framingFeet = false;
         extension = 1;
         roadside = null;
         roadsideFinished = roadsideLeaving = false;
@@ -294,9 +297,22 @@ public final class MovingGeometry implements Geometry {
         if (activity.travel()) aim = projection.frame(point, target, aim, framingWidth(point), bodyHeight);
         else if (!world.visible(point, aim)) aim = target;
         Pose view = Pose.lookingAt(point, aim);
+        if (activity == Scene.Kind.FOLLOW && playerHeight > 0 && (!direct || framingFeet))
+            view = frameWalker(view, cut);
         if (hook != null && (!FishingFraming.fits(view, target, hook, projection) || !world.visible(point, hook))) return null;
         // A travel lead only turns the lens. During a hold the live rider remains the subject.
         return commit(view, activity.travel() ? null : aim, take, cut);
+    }
+
+    /** On a shortened arm, fit the actual body before preserving extra headroom. */
+    private Pose frameWalker(Pose view, boolean cut) {
+        Vec center = target.add(new Vec(0, (.5 - Projection.PLAYER_ANCHOR) * playerHeight, 0));
+        // Ease the extra tilt away when the lens opens again.
+        double pitch = view.pitch();
+        if (framingFeet && !cut) pitch += (previous.pose.pitch() - pitch) * Math.exp(-7 * elapsed);
+        Pose framed = projection.frameStanding(view, center, playerWidth * .5, playerHeight * .5, pitch);
+        framingFeet = framed.pitch() > view.pitch() + .001;
+        return framed;
     }
 
     private double framingWidth(Vec point) {
@@ -385,6 +401,9 @@ public final class MovingGeometry implements Geometry {
         projection = Projection.perspective(fov, Math.max(.1, aspect), bars);
         bodyWidth = Math.max(.6, width);
         bodyHeight = Math.max(1, height);
+        // Unmounted viewport dimensions come from the player's bounding box.
+        playerWidth = width / Projection.PLAYER_WIDTH_FACTOR;
+        playerHeight = height / Projection.PLAYER_HEIGHT_FACTOR;
     }
 
     public Projection projection() { return projection; }

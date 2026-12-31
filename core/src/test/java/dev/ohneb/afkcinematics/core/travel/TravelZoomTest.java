@@ -69,12 +69,55 @@ class TravelZoomTest {
 
     @Test void aCornerZoomUsesTheAvailableReachBetweenTheWalls() {
         for (double left : new double[]{10, 9.5, 9, 8.5, 8, 7.25, 5.75}) {
-            for (boolean gradual : new boolean[]{false, true}) zoomInCorner(left, gradual, true);
+            for (boolean gradual : new boolean[]{false, true}) zoomInCorner(left, 4, gradual, .85);
         }
     }
 
-    @Test void aCornerTooSmallForTheWholeBodyDoesNotForceACutEveryFrame() {
-        for (boolean gradual : new boolean[]{false, true}) zoomInCorner(5, gradual, false);
+    @Test void aShortArmFramesThePhysicalBodyWhenThePaddedBoxCannotFit() {
+        for (double back : new double[]{2, 4}) {
+            for (double reserve : new double[]{1, .85}) {
+                for (boolean gradual : new boolean[]{false, true}) zoomInCorner(5, back, gradual, reserve);
+            }
+        }
+    }
+
+    @Test void aTightZoomFollowsChangesInHeightAndReleasesItsPitchSmoothly() {
+        var rig = escort(new Corner(5, 2));
+        Pose local = new Pose(new Vec(5.2, .325, -.2), 0, 0);
+        Pose previous = null;
+        for (int tick = 0; tick <= 180; tick++) {
+            double height = tick >= 50 && tick < 90 ? 1.5 : 1.8;
+            Vec subject = new Vec(0, .65 * height - 1.17, 0);
+            Vec center = new Vec(0, height / 2 - 1.17, 0);
+            double fov = tick < 20 || tick >= 120 ? 70 : 30;
+            rig.viewport(fov * .85, ASPECT, true, .36, height * .7);
+            assertTrue(rig.follow(subject, tick * 50_000_000L, false, true));
+            int cuts = rig.cuts();
+            Pose view = rig.apply(local, new Vec(0, .15, .6), 1, false);
+            rig.worldLens(fov);
+            assertNotNull(view);
+            var lens = Projection.perspective(fov, ASPECT, true);
+            assertTrue(lens.fits(view, center, .3, height / 2, 1), "Cropped at tick " + tick);
+            // Standing back up can request a longer arm. Zooming out needs no new cut.
+            if (tick != 0 && tick != 20 && tick != 90) assertEquals(cuts, rig.cuts());
+            if (tick >= 120) assertTrue(Math.abs(view.pitch() - previous.pitch()) < 2);
+            previous = view;
+        }
+    }
+
+    @Test void aPlayerTooTallForTheLensRetainsTheTopOfTheHead() {
+        var rig = escort(new Corner(5, 2));
+        Pose local = new Pose(new Vec(5.2, .325, -.2), 0, 0);
+        for (int tick = 0; tick < 60; tick++) {
+            double fov = tick < 20 ? 70 : 30;
+            rig.viewport(fov, ASPECT, true, .36, 2.4 * .7);
+            assertTrue(rig.follow(Vec.ZERO, tick * 50_000_000L, false, true));
+            Pose view = rig.apply(local, Vec.ZERO, 1, false);
+            rig.worldLens(fov);
+            assertNotNull(view);
+            var lens = Projection.perspective(fov, ASPECT, true);
+            assertTrue(lens.fits(view, new Vec(0, .35 * 2.4, 0), 0, 0, 1));
+        }
     }
 
     @Test void aSecondZoomCanMoveBehindThePlayerAfterLeavingTheCorner() {
@@ -147,8 +190,8 @@ class TravelZoomTest {
         }
     }
 
-    private static void zoomInCorner(double left, boolean gradual, boolean roomForPlayer) {
-        var corner = new Corner(left, 4);
+    private static void zoomInCorner(double left, double back, boolean gradual, double reserve) {
+        var corner = new Corner(left, back);
         var rig = escort(corner);
         var session = longEscort(rig);
         Pose previous = null;
@@ -156,10 +199,11 @@ class TravelZoomTest {
         for (int tick = 0; tick < 219; tick++) {
             long now = tick * 50_000_000L;
             double fov = gradual ? 70 - Math.clamp(tick - 20, 0, 40) : tick < 20 ? 70 : 30;
-            session.viewport(fov * .85, ASPECT, true, .36, 1.26);
+            session.viewport(fov * reserve, ASPECT, true, .36, 1.26);
             session.tick(now);
             assertTrue(rig.follow(Vec.ZERO, now, false, true));
             Pose local = session.frame(now);
+            if (tick == 0 && local == null) continue;
             rig.style(session.type());
             int cuts = rig.cuts();
             corner.queries = 0;
@@ -170,11 +214,9 @@ class TravelZoomTest {
             Vec from = cuts == rig.cuts() ? previous.position() : view.position();
             assertTrue(corner.clear(from, view.position()));
             assertTrue(corner.visible(view.position(), Vec.ZERO));
-            if (roomForPlayer) {
-                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1),
-                    "Cropped at tick " + tick + " with left wall at " + -left);
-                if (fov == 30) assertTrue(view.position().x() < 0);
-            }
+            assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1),
+                "Cropped at tick " + tick + " with left wall at " + -left);
+            if (fov == 30 && left > 5) assertTrue(view.position().x() < 0);
             if (fov == 30 && left >= 8.5) {
                 Pose centered = Pose.lookingAt(view.position(), Vec.ZERO);
                 assertTrue(rig.projection().fits(centered, Vec.ZERO, .6, 1.26, .92));

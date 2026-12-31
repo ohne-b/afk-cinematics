@@ -2,6 +2,7 @@ package dev.ohneb.afkcinematics.client;
 
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
@@ -133,7 +134,7 @@ public final class WorldGeometry implements Geometry {
         // The subject is 65% of the way up the rendered body, which can differ
         // from the latest tick position while the player floats in water.
         double height = player.getBbHeight();
-        Vec eyes = subject.add(new Vec(0, player.getEyeHeight() - .65 * height, 0));
+        Vec eyes = subject.add(new Vec(0, player.getEyeHeight() - Projection.PLAYER_ANCHOR * height, 0));
         if (!fullBody) return new Vec[]{subject, eyes};
         // Check just above the feet so the padded sightline can clear the floor.
         Vec shins = subject.add(new Vec(0, -.5 * height, 0));
