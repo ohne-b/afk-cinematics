@@ -3,6 +3,7 @@ package dev.ohneb.afkcinematics.client;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Shot;
 import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -10,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.MovingPistonBlock;
+import net.minecraft.world.phys.Vec3;
 
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
@@ -18,6 +20,12 @@ public final class WorldGeometryGameTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         configure(context);
         try (var world = context.worldBuilder().create()) {
+            // The fluid checks cast a full-length ray east. World entry guarantees
+            // the spawn chunk before it guarantees the far end of that ray.
+            context.waitFor(client -> {
+                var start = Vec3.atCenterOf(client.player.blockPosition().above(5));
+                return WorldGeometry.loadedForClip(client.level, start, start.add(ViewQuality.RANGE, 0, 0));
+            }, 200);
             context.runOnClient(client -> {
                 var origin = client.player.blockPosition().above(5);
                 var oldState = client.level.getBlockState(origin);
@@ -93,8 +101,8 @@ public final class WorldGeometryGameTest implements FabricClientGameTest {
         require(!underwater.clear(wet, wet.add(new Vec(0, 0.5, 0))), "Underwater drive breached the surface");
         require(!underwater.clear(wet, wet, 0.3), "Curve margin escaped its water volume");
         require(!underwater.clear(point, point), "Underwater volume accepted air");
-        require(WorldScenery.depth(level, wet, new Vec(1, 0, 0), true) > 1,
-            "Underwater ranking hit its own water cell");
+        double depth = WorldScenery.depth(level, wet, new Vec(1, 0, 0), true);
+        require(depth > 1, "Expected clear water along the loaded ray, got depth " + depth);
         level.setBlock(origin, Blocks.LAVA.defaultBlockState(), 3);
         require(!underwater.clear(wet, wet) && !underwater.visible(wet, wet.add(new Vec(0.1, 0, 0)), 0.05),
             "Underwater geometry accepted lava");
@@ -135,6 +143,8 @@ public final class WorldGeometryGameTest implements FabricClientGameTest {
         Vec interior = new Vec((edge << 4) + 8.5, origin.getY() + 10, (z << 4) + 8.5);
         Vec lastCell = interior.subtract(new Vec(8, 0, 0));
         require(geometry.clear(interior, interior), "Fixture did not start inside the loaded area");
+        require(WorldScenery.depth(level, interior, new Vec(-1, 0, 0), true) == -1,
+            "An unloaded depth ray was treated as a measured surface");
         require(!geometry.clear(interior, lastCell), "Camera sweep ignored an unloaded shape owner at its destination");
         require(!geometry.visible(interior, lastCell), "Sightline ignored an unloaded shape owner at its destination");
         Vec tangent = lastCell.add(new Vec(.5, 0, 0));
