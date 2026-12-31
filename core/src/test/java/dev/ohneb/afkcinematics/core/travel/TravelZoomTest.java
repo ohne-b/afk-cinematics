@@ -1,0 +1,105 @@
+package dev.ohneb.afkcinematics.core.travel;
+
+import dev.ohneb.afkcinematics.core.Geometry;
+import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
+import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
+import org.junit.jupiter.api.Test;
+
+import java.util.EnumSet;
+import java.util.Random;
+
+import static dev.ohneb.afkcinematics.core.GeometryFixtures.OPEN;
+import static org.junit.jupiter.api.Assertions.*;
+
+class TravelZoomTest {
+    private static final double ASPECT = 16.0 / 9;
+    private static final Vec CENTER = new Vec(0, -.27, 0);
+
+    @Test void zoomingDuringALongEscortKeepsThePlayersFeetInTheWorldLens() {
+        for (double reserve : new double[]{1, .85}) {
+            var rig = escort(OPEN);
+            var config = new CinematicConfig();
+            config.letterbox = true;
+            config.pace = CinematicConfig.Pace.LONG;
+            config.shots = EnumSet.of(Shot.Type.LOW_ESCORT);
+            var session = new CinematicSession(Vec.ZERO, new Pose(Vec.ZERO, 0, 0), 0,
+                config, rig, new Random(2), Scene.Kind.FOLLOW);
+            Pose previous = null;
+            for (int tick = 0; tick <= 240; tick++) {
+                long now = tick * 50_000_000L;
+                double fov = tick >= 20 && tick < 219 ? 30 : 70;
+                session.viewport(fov * reserve, ASPECT, true, .36, 1.26);
+                session.tick(now);
+                assertTrue(rig.follow(Vec.ZERO, now, false, true));
+                Pose local = session.frame(now);
+                rig.style(session.type());
+                Pose view = rig.apply(local, session.focus(), session.take(), false);
+                rig.worldLens(fov);
+                assertNotNull(view);
+                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, CENTER, .3, .9, 1),
+                    "Body cropped at tick " + tick);
+                assertEquals(1, session.take());
+                assertEquals(tick < 20 ? 1 : 2, rig.cuts());
+                if (tick > 20 && tick < 219) assertEquals(previous, view);
+                if (tick > 219) assertTrue(view.position().distance(previous.position()) <= .300001);
+                previous = view;
+            }
+        }
+    }
+
+    @Test void aGradualZoomDoesNotKeepCuttingAsTheFrontViewSettles() {
+        for (int fps : new int[]{10, 30, 120}) {
+            var rig = escort(OPEN);
+            rig.style(Shot.Type.LEAD);
+            Vec focus = new Vec(0, .2, .75);
+            Pose local = Pose.lookingAt(new Vec(0, .975, -6.5).rotateY(155), focus);
+            for (int frame = 0; frame <= 3 * fps; frame++) {
+                double time = (double)frame / fps;
+                double fov = 70 - 40 * Math.clamp(time - 1, 0, 1);
+                rig.viewport(fov * .85, ASPECT, true, .36, 1.26);
+                Vec player = new Vec(0, 0, 5.6 * time);
+                assertTrue(rig.follow(player, Math.round(time * 1e9), false, true));
+                Pose view = rig.apply(local, focus, 1, false);
+                rig.worldLens(fov);
+                assertTrue(Projection.perspective(fov, ASPECT, true).fits(view, player.add(CENTER), .3, .9, 1));
+            }
+            assertEquals(2, rig.cuts());
+        }
+    }
+
+    @Test void zoomDuringAHoldWaitsForReleaseAndValidatesTheWiderEye() {
+        var world = new Geometry() {
+            public boolean clear(Vec from, Vec to, double margin) { return to.x() < 6; }
+            public boolean visible(Vec from, Vec to, double margin) { return from.z() < 1; }
+        };
+        var rig = escort(world);
+        Pose local = Pose.lookingAt(new Vec(5.2, .325, 0), Vec.ZERO);
+        Pose initial = rig.apply(local, Vec.ZERO, 1, false);
+        assertEquals(local.position(), initial.position());
+        rig.worldLens(30);
+        rig.viewport(70, ASPECT, true, .36, 1.26);
+        assertTrue(rig.follow(Vec.ZERO, 50_000_000L, true, true));
+        assertEquals(initial, rig.apply(local, Vec.ZERO, 1, true));
+        assertTrue(rig.follow(Vec.ZERO, 100_000_000L, false, true));
+        Pose view = rig.apply(local, Vec.ZERO, 1, false);
+        assertNotNull(view);
+        assertEquals(2, rig.cuts());
+        assertTrue(world.clear(view.position(), view.position()));
+        assertTrue(world.visible(view.position(), Vec.ZERO));
+        assertTrue(rig.projection().fits(view, CENTER, .3, .9, 1));
+    }
+
+    private static MovingGeometry escort(Geometry world) {
+        var rig = new MovingGeometry(world, Vec.ZERO, 0);
+        rig.framing(Scene.Kind.FOLLOW, true);
+        rig.course(0);
+        rig.viewport(70, ASPECT, true, .36, 1.26);
+        rig.style(Shot.Type.LOW_ESCORT);
+        return rig;
+    }
+}

@@ -12,6 +12,7 @@ import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 /** Plans in subject coordinates and commits only validated world-space views. */
 public final class MovingGeometry implements Geometry {
     private static final int[] REAR_ANGLES = {0, 30, -30, 60, -60, 75, -75, 85, -85};
+    private static final double MAX_TRACKING_DISTANCE = 18;
     private static final double MAX_PLANTED_SPEED = 9;
     private static final double PLANTED_FILL = .65;
 
@@ -35,7 +36,7 @@ public final class MovingGeometry implements Geometry {
     private RoadsideView roadside;
     private Shot.Type style;
     private boolean roadsideFinished, roadsideLeaving;
-    private double minimumArm = 3;
+    private double minimumArm = 3, zoomArm;
     private double worldFov = 180, bodyWidth = .8, bodyHeight = 1.3;
     private Projection projection = Projection.perspective(70, 16.0 / 9, true);
 
@@ -128,7 +129,13 @@ public final class MovingGeometry implements Geometry {
             if (bobber != null && !world.visible(eye, worldTarget(bobber))) return null;
             return valid(eye, eye, previous.requiredAim) ? previous.pose : null;
         }
-        boolean recover = held && needsCaptureCut();
+        boolean tracking = activity.travel() && course.active() && focus != null && style != null && !style.fixedTravel();
+        double reach = Math.max(3, trackingDistance());
+        // A narrower lens can crop even a centered shot. In that case recover on
+        // a checked cut instead of easing through a sequence of cropped frames.
+        boolean zoom = tracking && previous != null && reach > minimumArm
+            && !fits(Pose.lookingAt(previous.pose.position(), previous.target), previous.target, 1);
+        boolean recover = zoom || held && needsCaptureCut();
         held = false;
         boolean cut = previous == null || take != previous.take || recover;
         if (cut) {
@@ -140,9 +147,13 @@ public final class MovingGeometry implements Geometry {
             }
             resetRoute();
             course.snap();
-            minimumArm = Math.max(3, trackingDistance());
         }
-        Vec point = course.offset(pose.position(), minimumArm).add(origin);
+        // The tracking point falls behind again after a reset. Leave twice the measured
+        // lag while the lens keeps narrowing so a front view can settle in a single cut.
+        if (cut || reach < minimumArm) zoomArm = 0;
+        if (zoom) zoomArm = Math.min(MAX_TRACKING_DISTANCE, reach + 2 * previous.target.distance(previous.origin));
+        if (cut || tracking) minimumArm = reach;
+        Vec point = course.offset(pose.position(), Math.max(minimumArm, zoomArm), tracking).add(origin);
         Vec aim = focus == null ? null : focus.rotateY(course.heading()).add(activity.travel() ? origin : target);
         Vec from = cut ? null : previous.pose.position();
         Vec hook = bobber == null ? null : worldTarget(bobber);
@@ -284,7 +295,7 @@ public final class MovingGeometry implements Geometry {
             case RIDE -> 2.5;
             default -> 1.25;
         };
-        return Math.min(18, projection.trackingDistance(bodyWidth, bodyHeight) + lag);
+        return Math.min(MAX_TRACKING_DISTANCE, projection.trackingDistance(bodyWidth, bodyHeight) + lag);
     }
 
     private boolean fits(Pose pose, Vec body, double fill) {

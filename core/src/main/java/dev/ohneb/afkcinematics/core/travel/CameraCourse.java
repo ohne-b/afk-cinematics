@@ -40,9 +40,10 @@ final class CameraCourse {
         return true;
     }
 
-    Vec offset(Vec local, double minimum) {
+    Vec offset(Vec local, double minimum, boolean tracking) {
         double radius = Math.hypot(local.x(), local.z());
-        double length = radius <= minimum ? 1 : Math.max(scale, minimum / radius);
+        if (!tracking) minimum = Math.min(minimum, radius);
+        double length = radius == 0 ? 1 : Math.max(scale, minimum / radius);
         return new Vec(local.x() * length, local.y(), local.z() * length).rotateY(heading);
     }
 
