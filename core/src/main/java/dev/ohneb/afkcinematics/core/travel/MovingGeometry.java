@@ -15,7 +15,7 @@ public final class MovingGeometry implements Geometry {
     private static final double MAX_PLANTED_SPEED = 9;
     private static final double PLANTED_FILL = .65;
 
-    private record Applied(Pose pose, Vec focus, Vec origin, Vec target, int take) { }
+    private record Applied(Pose pose, Vec requiredAim, Vec origin, Vec target, int take) { }
 
     private final Geometry world;
     private final FollowMotion motion;
@@ -126,7 +126,7 @@ public final class MovingGeometry implements Geometry {
         if (capture && previous != null) {
             Vec eye = previous.pose.position();
             if (bobber != null && !world.visible(eye, worldTarget(bobber))) return null;
-            return valid(eye, eye, previous.focus) ? previous.pose : null;
+            return valid(eye, eye, previous.requiredAim) ? previous.pose : null;
         }
         boolean recover = held && needsCaptureCut();
         held = false;
@@ -172,10 +172,7 @@ public final class MovingGeometry implements Geometry {
         TravelRoute route = route(from);
         if (activity.travel() && style != null && style.fixedTravel() && !roadsideFinished) {
             Pose planted = planted(route, point, cut);
-            if (planted != null) {
-                Vec look = planted.lookAhead(Math.max(1, planted.position().distance(origin)));
-                return commit(planted, look, take, cut);
-            }
+            if (planted != null) return commit(planted, null, take, cut);
             // Once the planted view loses the rider, continuing its pan from a
             // moving camera can whip through the frame. Cut to a checked fallback
             // while keeping the prepared successor on this same take.
@@ -202,8 +199,8 @@ public final class MovingGeometry implements Geometry {
             && (aim == null || aim.equals(target) || world.visible(point, aim));
     }
 
-    private Pose commit(Pose pose, Vec focus, int take, boolean cut) {
-        previous = new Applied(pose, focus, origin, target, take);
+    private Pose commit(Pose pose, Vec requiredAim, int take, boolean cut) {
+        previous = new Applied(pose, requiredAim, origin, target, take);
         if (cut) cuts++;
         return pose;
     }
@@ -245,7 +242,8 @@ public final class MovingGeometry implements Geometry {
         else if (!world.visible(point, aim)) aim = target;
         Pose view = Pose.lookingAt(point, aim);
         if (hook != null && (!FishingFraming.fits(view, target, hook, projection) || !world.visible(point, hook))) return null;
-        return commit(view, aim, take, cut);
+        // A travel lead only turns the lens. During a hold the live rider remains the subject.
+        return commit(view, activity.travel() ? null : aim, take, cut);
     }
 
     private Vec recoverBehind(TravelRoute route, Vec carried, Vec desired, Vec fallback) {

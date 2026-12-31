@@ -110,6 +110,35 @@ class TrackingContinuityTest {
         assertEquals(2, rig.cuts());
     }
 
+    @Test void aHeldViewChecksTheRiderEvenWhenThePredictedAimFallsBehindAPillar() {
+        var world = new Geometry() {
+            double pillar = 66;
+            public boolean clear(Vec from, Vec to, double margin) { return true; }
+            public boolean visible(Vec from, Vec to, double margin) {
+                if (from.x() >= -1.5 || to.x() < -1.5) return true;
+                double z = from.lerp(to, (-1.5 - from.x()) / (to.x() - from.x())).z();
+                return z < pillar || z > pillar + 1;
+            }
+        };
+        var rig = rig(world, Scene.Kind.FLIGHT);
+        rig.style(Shot.Type.BROADSIDE);
+        Vec aim = new Vec(0, .2, 3.5);
+        Pose local = Pose.lookingAt(new Vec(-20, 2, 0), aim);
+        Pose view = null;
+        for (int tick = 0; tick <= 40; tick++) {
+            assertTrue(rig.follow(new Vec(0, 0, 1.6 * tick), tick * 50_000_000L, false, false));
+            view = rig.apply(local, aim, 1, false);
+            assertNotNull(view);
+        }
+        Vec rider = new Vec(0, 0, 64);
+        assertTrue(world.visible(view.position(), rider));
+        assertFalse(world.visible(view.position(), new Vec(0, .2, 66.975)));
+        assertTrue(rig.follow(rider, 2_050_000_000L, true, false));
+        assertEquals(view, rig.apply(local, aim, 1, true));
+        world.pillar = 63;
+        assertNull(rig.apply(local, aim, 1, true));
+    }
+
     @Test void aPlantedCameraOnlyCutsAfterTheRiderLeavesTheHeldFrame() {
         for (double drift : new double[]{.25, 8}) {
             var rig = rig(OPEN, Scene.Kind.FOLLOW);
