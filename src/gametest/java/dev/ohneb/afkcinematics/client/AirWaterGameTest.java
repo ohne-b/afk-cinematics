@@ -64,7 +64,8 @@ public final class AirWaterGameTest implements FabricClientGameTest {
                 }
                 player.getAbilities().flying = false;
                 player.onUpdateAbilities();
-                player.teleportTo(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
+                player.level().setBlock(base.above(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                player.teleportTo(base.getX() + 0.5, base.getY() + 2, base.getZ() + 0.5);
                 position.set(player.position());
             });
             context.waitFor(client -> client.player.isUnderWater() && client.player.onGround());
@@ -78,6 +79,7 @@ public final class AirWaterGameTest implements FabricClientGameTest {
                 require(!geometry.clear(wet, dry), "Dry scenery unexpectedly permits water");
                 require(!new WorldGeometry(client.level, true).clear(wet, dry), "Submerged scenery can leave water");
                 AmbientWaterChecks.verify(client);
+                AfkCinematics.config().shots = EnumSet.of(Shot.Type.PORTRAIT);
             });
             start(context);
             context.waitTicks(140);
@@ -90,13 +92,28 @@ public final class AirWaterGameTest implements FabricClientGameTest {
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst()
                 .position().distanceToSqr(position.get()) < 0.01, "Cinematic moved the submerged player"));
 
-            // A small externally caused water displacement is not a wake input.
+            // Let the player sink one block at vanilla speed. A sudden teleport would
+            // exceed the per-tick movement allowance and correctly wake the camera.
+            var portrait = context.computeOnClient(client -> AfkCinematics.active().session);
+            double aim = context.computeOnClient(client -> portrait.focus().y());
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
-                player.teleportTo(player.getX(), player.getY() + 0.08, player.getZ());
+                player.level().setBlock(floor.get().above(), Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+            });
+            context.waitFor(client -> client.player.onGround() && client.player.getY() < position.get().y - .9);
+            context.waitTicks(2);
+            context.runOnClient(client -> {
+                require(cameraOwner() == portrait && portrait.take() == 1, "Passive sinking interrupted the portrait");
+                require(portrait.focus().y() < aim - .8, "Underwater portrait lost the sinking player");
+                checkPlayerFrame(client, new WorldGeometry(client.level).forScene(null), cameraPose(client));
+            });
+            world.getServer().runOnServer(server -> {
+                var player = server.getPlayerList().getPlayers().getFirst();
+                position.set(player.position());
+                player.teleportTo(player.getX(), player.getY() + .08, player.getZ());
             });
             context.waitTicks(10);
-            context.runOnClient(client -> require(AfkCinematics.showing(), "Passive water bobbing interrupted the take"));
+            context.runOnClient(client -> require(cameraOwner() == portrait, "Passive bobbing interrupted the take"));
             context.runOnClient(client -> {
                 // Reproduce a wet player viewing a dry camera snapshot, then cancelling.
                 // Keeping this in one client callback avoids a render replacing the snapshot.
