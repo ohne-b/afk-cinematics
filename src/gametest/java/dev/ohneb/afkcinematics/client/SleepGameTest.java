@@ -51,10 +51,15 @@ public final class SleepGameTest implements FabricClientGameTest {
                 AfkCinematics.screen().onClose();
             });
             context.waitFor(client -> !client.player.isSleeping() && AfkCinematics.screen() == null);
+            context.runOnClient(client -> focused = false);
+            context.waitTicks(2);
             context.runOnClient(client -> {
+                focused = true;
                 AfkCinematics.config().autoSleep = true;
                 AfkCinematics.config().keepChat = false;
+                client.options.keyUse.setDown(true);
             });
+            context.waitTicks(1);
             world.getServer().runOnServer(server -> sleep(server.getPlayerList().getPlayers().getFirst(), bed.get()));
             context.waitFor(client -> AfkCinematics.sleeping() && AfkCinematics.hideSleepOverlay(), 40);
             context.waitTicks(10);
@@ -62,6 +67,9 @@ public final class SleepGameTest implements FabricClientGameTest {
                 .withDestinationDir(Path.of(System.getProperty("afkcinematics.test.artifacts"))));
             context.runOnClient(client -> {
                 require(AfkCinematics.screen() instanceof InBedChatScreen, "Sleep replaced vanilla's bed controls");
+                checkRangeOrigin(AfkCinematics.active());
+                require(!client.options.keyUse.isDown(), "Bed entry left the controller Use hold active");
+                client.options.keyUse.setDown(false);
                 require(AfkCinematics.frameLimit() == 0, "Sleep applied the AFK frame cap");
                 CinematicInput.mouseMoved(10, 10);
                 CinematicInput.mouseScrolled();
@@ -80,6 +88,11 @@ public final class SleepGameTest implements FabricClientGameTest {
                 AfkCinematics.screen().onClose();
             });
             context.waitFor(client -> !client.player.isSleeping() && AfkCinematics.screen() == null);
+            context.runOnClient(client -> {
+                client.options.keyUse.setDown(true);
+                require(client.options.keyUse.isDown(), "A controller release in bed stranded Use");
+                client.options.keyUse.setDown(false);
+            });
             world.getServer().runOnServer(server -> sleep(server.getPlayerList().getPlayers().getFirst(), bed.get()));
             context.waitFor(client -> AfkCinematics.sleeping() && AfkCinematics.showing(), 40);
             context.runOnClient(client -> {
@@ -111,11 +124,23 @@ public final class SleepGameTest implements FabricClientGameTest {
         } finally {
             context.runOnClient(client -> {
                 heldKey = -1;
+                focused = true;
                 AfkCinematics.config().keepChat = keepChat;
                 AfkCinematics.config().autoSleep = false;
                 AfkCinematics.stop();
             });
         }
+    }
+
+    private static void checkRangeOrigin(ActiveCinematic owner) {
+        try {
+            var field = ActiveCinematic.class.getDeclaredField("world");
+            field.setAccessible(true);
+            var geometry = (WorldGeometry)field.get(owner);
+            var center = owner.context.bed().center();
+            require(geometry.playerSubject(center).distance(owner.context.subject(1)) < .01,
+                "The camera range followed the bed midpoint instead of the sleeper");
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
     private static void sleep(ServerPlayer player, BlockPos bed) {

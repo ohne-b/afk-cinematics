@@ -2,7 +2,7 @@ package dev.ohneb.afkcinematics.platform;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.ClientCommands;
-import dev.ohneb.afkcinematics.client.SettingsScreen;
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;

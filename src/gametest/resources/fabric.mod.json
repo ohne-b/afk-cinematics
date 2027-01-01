@@ -24,7 +24,7 @@
       "dev.ohneb.afkcinematics.client.WorldGeometryGameTest",
       "dev.ohneb.afkcinematics.client.WideSceneryGameTest",
       "dev.ohneb.afkcinematics.client.ViewQualityGameTest",
-      "dev.ohneb.afkcinematics.client.SettingsGameTest",
+      "dev.ohneb.afkcinematics.client.settings.SettingsGameTest",
       "dev.ohneb.afkcinematics.client.TransitionsGameTest",
       "dev.ohneb.afkcinematics.client.ShotTypesGameTest",
       "dev.ohneb.afkcinematics.client.SceneryGameTest",

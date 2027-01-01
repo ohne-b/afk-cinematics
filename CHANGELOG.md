@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Try **Portrait** for a close, full-body shot or **Swoop** for a diving turn over the landscape. Orbits, reveals, and crane shots follow smoother curves.
+- Scenery shots favor clear horizons and layered views. The camera follows moving wildlife and varies the angle and motion between takes.
+- Travel shots anticipate turns, climbs, and stops. Roadside cameras hold their position through more jumps and passes, including on narrow screens.
+- Fishing shots keep the angler and float in view as the lens changes. Bed shots fit smaller rooms and lower ceilings.
+- Shift-click a shot or press Shift + Space to isolate it in its group. Settings warn about incompatible shot selections and protect changes made outside the game.
+- Fixed wake actions leaking through shared controls and held keys carrying over from chat.
+
 ## 0.1.0-alpha.2
 
 - Steadier tracking and pans on narrow screens, more consistent wide orbits, and better clearance near walls and water. (#69)

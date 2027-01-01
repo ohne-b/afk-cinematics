@@ -1,11 +1,12 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
-import dev.ohneb.afkcinematics.core.ConfigStore;
-import dev.ohneb.afkcinematics.core.IdleTimer;
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.config.ConfigStore;
+import dev.ohneb.afkcinematics.core.input.IdleTimer;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -32,6 +33,7 @@ public final class AfkCinematics {
     public static final KeyMapping TOGGLE = new KeyMapping("key.ohneb_afk_cinematics.toggle", InputConstants.KEY_F6, CATEGORY);
     public static final KeyMapping SETTINGS = new KeyMapping("key.ohneb_afk_cinematics.settings", InputConstants.UNKNOWN.getValue(), CATEGORY);
     public static final KeyMapping NEXT = new KeyMapping("key.ohneb_afk_cinematics.next", InputConstants.UNKNOWN.getValue(), CATEGORY);
+    private static final int START_WAIT_TICKS = 20;
     private static final IdleTimer IDLE = new IdleTimer();
     private static final Random RANDOM = new Random();
     private static ConfigStore store;
@@ -108,32 +110,39 @@ public final class AfkCinematics {
         if (store == null) return;
         if (pendingSettings) { pendingSettings = false; openSettings(); }
         Minecraft client = Minecraft.getInstance();
-        if (context != null && !context.current(client)) {
-            stop();
-            CinematicMusic.clear();
-            CinematicInput.resetHeld();
-            context = null;
-        }
-        if (context == null && client.player != null && client.level != null) {
-            context = new PlayerContext(client);
-            CinematicInput.resetHeld();
-            recordInput();
-        }
-        boolean focus = client.isWindowActive();
-        if (focus != focused) {
-            CinematicInput.resetHeld();
-            if (focus || !config().unfocused) stop();
-            focused = focus;
-        }
+        updateContext(client);
+        updateFocus(client.isWindowActive());
         if (context != null) tickPlayer(client);
         CinematicMusic.tick();
+    }
+
+    private static void updateContext(Minecraft client) {
+        boolean inWorld = client.player != null && client.level != null;
+        if (context != null) {
+            if (context.current(client)) return;
+            // Finish cleanup against the old owner, even during a direct player replacement.
+            stop();
+            CinematicMusic.clear();
+        } else if (!inWorld) return;
+
+        CinematicInput.resetHeld();
+        context = inWorld ? new PlayerContext(client) : null;
+        if (inWorld) recordInput();
+    }
+
+    private static void updateFocus(boolean focus) {
+        if (focus == focused) return;
+        // On regain, keyboard restoration and controller presses can precede this end-of-tick check.
+        if (!focus) CinematicInput.resetHeld();
+        if (focus || !config().unfocused) stop();
+        focused = focus;
     }
 
     static void observeSleep() {
         if (context == null || !context.current(Minecraft.getInstance()) || !context.sleepChanged()) return;
         stop();
         // The bed data, chat screen and first vanilla camera pose may arrive on different ticks.
-        if (context.player.isSleeping() && config().enabled && config().autoSleep) context.sleepWait = 20;
+        if (context.player.isSleeping() && config().enabled && config().autoSleep) context.sleepWait = START_WAIT_TICKS;
     }
 
     private static void tickPlayer(Minecraft client) {
@@ -141,45 +150,52 @@ public final class AfkCinematics {
         long now = System.nanoTime();
         boolean eligible = eligible();
         CinematicInput.openPendingChat(client, eligible);
-        boolean moving = active != null ? active.canMove() : manualControl() || context.activity(false, null).travel()
-            || context.player.isPassenger();
         boolean inBed = context.player.isSleeping();
-        boolean steady = context.observe(moving || inBed, allowsLook() || inBed);
         if (active != null) {
+            boolean steady = context.observe(inBed || active.canMove(), inBed || allowsLook());
             if (!eligible || !steady) stop();
             else {
                 active.tick(now);
                 if (active.session.ended()) stopInvalidView();
             }
             IDLE.reset(now);
-        } else if (inBed) {
+        } else if (inBed || manualWait > 0) {
+            // A settling sleeper and a manual request both permit movement and look.
+            boolean steady = context.observe(true, true);
             IDLE.reset(now);
-            if (context.sleepWait > 0) {
-                if (eligible && steady && context.vanillaPose != null) start(false);
-                else context.sleepWait--;
-            }
-        } else if (manualWait > 0) {
-            IDLE.reset(now);
-            if (eligible && steady && context.vanillaPose != null) {
-                start(true);
-                manualWait = 0;
-            } else if (--manualWait == 0) {
-                Component problem = startProblem();
-                message(problem.getString().isEmpty() ? Component.translatable("ohneb_afk_cinematics.unavailable") : problem);
-            }
-        } else if (context.activity(false, null) == Scene.Kind.FISHING) {
-            // One automatic entry per cast. Waking cannot restart the same bobber.
-            if (steady && eligible && config().autoFishing
-                && FishingActivity.hook(context.player, context.world) != context.lastCast) start(false);
+            tickPendingStart(inBed, eligible && steady && context.vanillaPose != null);
+        } else tickAutomatic(now, eligible);
+    }
+
+    private static void tickPendingStart(boolean inBed, boolean ready) {
+        if (inBed) {
+            if (context.sleepWait <= 0) return;
+            if (ready) start(false);
+            else context.sleepWait--;
+        } else if (ready) {
+            start(true);
+            manualWait = 0;
+        } else if (--manualWait == 0) {
+            Component problem = startProblem();
+            message(problem.getString().isEmpty() ? Component.translatable("ohneb_afk_cinematics.unavailable") : problem);
+        }
+    }
+
+    private static void tickAutomatic(long now, boolean eligible) {
+        Scene.Kind activity = context.activity(false, null);
+        boolean steady = context.observe(activity.travel() || context.player.isPassenger(), false);
+        if (activity == Scene.Kind.FISHING) {
+            // activity() already verified the live hook. Waking must not restart this cast.
+            if (steady && eligible && config().autoFishing && context.player.fishing != context.lastCast) start(false);
             IDLE.reset(now);
         } else if (IDLE.ready(now, config().idleSeconds, steady && eligible && config().automatic)) start(false);
     }
 
     private static boolean eligible() {
         Minecraft client = Minecraft.getInstance();
-        if (context == null || !context.current(client) || !config().enabled || !conflict.isEmpty()
-            || screen() != null && !CinematicInput.chatting() || client.isPaused()
-            || !client.isWindowActive() && !config().unfocused) return false;
+        if (context == null || !context.current(client) || !config().enabled || !conflict.isEmpty()) return false;
+        if (screen() != null && !CinematicInput.chatting()) return false;
+        if (client.isPaused() || !client.isWindowActive() && !config().unfocused) return false;
         //? if >=26.2 {
         /*if (client.gui.overlay() != null) return false;
         *///?} else {
@@ -187,13 +203,16 @@ public final class AfkCinematics {
         //?}
         var player = context.player;
         if (!player.isAlive() || player.isSpectator()) return false;
-        if (player.isSleeping()) return config().autoSleep && CinematicInput.bedScreen(screen())
-            && !player.isInLava() && !player.isOnFire() && player.hurtTime == 0
-            && (active == null ? context.sleepWait > 0 && context.bed() != null : sleeping() && active.validActivity());
-        if (sleeping()) return false;
-        if (manualControl()) return true;
-        return !player.isInLava() && !player.isUsingItem() && !player.isOnFire() && player.hurtTime == 0
-            && !CinematicInput.busy(player) && (active == null || active.validActivity());
+        boolean inBed = player.isSleeping();
+        if (active != null && active.sleeping() != inBed) return false;
+        if (!inBed && manualControl()) return true;
+
+        if (player.isInLava() || player.isOnFire() || player.hurtTime != 0) return false;
+        if (inBed) {
+            if (!CinematicInput.bedScreen(screen())) return false;
+            if (active == null) return context.sleepWait > 0 && context.bed() != null;
+        } else if (player.isUsingItem() || CinematicInput.busy(player)) return false;
+        return active == null || active.validActivity();
     }
 
     static void start(boolean manual) {
@@ -220,7 +239,7 @@ public final class AfkCinematics {
         stop();
         if (store == null) return;
         Component problem = startProblem();
-        if (problem.getString().isEmpty()) manualWait = 20;
+        if (problem.getString().isEmpty()) manualWait = START_WAIT_TICKS;
         else message(problem);
     }
 

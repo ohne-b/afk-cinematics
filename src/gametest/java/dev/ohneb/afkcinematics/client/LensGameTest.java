@@ -1,9 +1,12 @@
 package dev.ohneb.afkcinematics.client;
 
+import dev.ohneb.afkcinematics.core.Shot;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.Difficulty;
+
+import java.util.EnumSet;
 
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
@@ -12,6 +15,7 @@ public final class LensGameTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         configure(context);
         int previousFov = context.computeOnClient(client -> client.options.fov().get());
+        boolean bars = context.computeOnClient(client -> AfkCinematics.config().letterbox);
         try (var world = context.worldBuilder().create()) {
             world.getServer().runOnServer(server -> {
                 server.setDifficulty(Difficulty.PEACEFUL, true);
@@ -24,6 +28,8 @@ public final class LensGameTest implements FabricClientGameTest {
                 checkChangingLens(client);
                 client.options.fov().set(100);
                 require(AfkCinematics.config().useGameFov, "Fresh settings did not use the game FOV");
+                AfkCinematics.config().shots = EnumSet.of(Shot.Type.PORTRAIT);
+                AfkCinematics.config().letterbox = true;
             });
             double hand = context.computeOnClient(client -> fieldOfView(client, false));
             start(context);
@@ -35,6 +41,8 @@ public final class LensGameTest implements FabricClientGameTest {
                 AfkCinematics.config().customFov = 140;
             });
             context.waitTicks(20);
+            var wide = context.computeOnClient(TestSupport::cameraPose);
+            var owner = context.computeOnClient(client -> AfkCinematics.active());
             context.runOnClient(client -> {
                 require(AfkCinematics.showing(), "Cinematic stopped at the widest custom FOV");
                 require(Math.abs(fieldOfView(client, true) - 140) < 0.001, "Custom FOV did not exceed the vanilla slider range");
@@ -45,6 +53,14 @@ public final class LensGameTest implements FabricClientGameTest {
                 AfkCinematics.config().useGameFov = false;
                 AfkCinematics.config().customFov = 30;
                 require(Math.abs(fieldOfView(client, true) - 30) < 0.001, "Custom FOV did not reach the slider minimum");
+            });
+            context.waitTicks(5);
+            context.runOnClient(client -> {
+                require(AfkCinematics.active() == owner && AfkCinematics.showing(), "Zoom replaced the session");
+                var narrow = cameraPose(client);
+                require(narrow.position().distance(wide.position()) > 1, "The portrait stayed too close after zooming in");
+                checkPlayerFrame(client, new WorldGeometry(client.level).forScene(null), narrow);
+                require(fieldOfView(client, false) == hand, "Zoom changed the hand projection");
                 AfkCinematics.stop();
                 require(Math.abs(fieldOfView(client, true) - 100) < 0.001, "Stopping retained the cinematic lens");
                 require(client.options.fov().get() == 100, "Stopping changed the FOV option");
@@ -54,6 +70,8 @@ public final class LensGameTest implements FabricClientGameTest {
                 AfkCinematics.stop();
                 AfkCinematics.config().useGameFov = true;
                 AfkCinematics.config().customFov = 90;
+                AfkCinematics.config().letterbox = bars;
+                AfkCinematics.config().shots = EnumSet.allOf(Shot.Type.class);
                 client.options.fov().set(previousFov);
                 focused = null;
             });

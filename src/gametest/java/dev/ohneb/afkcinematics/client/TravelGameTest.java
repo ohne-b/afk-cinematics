@@ -1,10 +1,10 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
-import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Letterbox;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
@@ -13,6 +13,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 //? if >=26.2 {
 /*import net.minecraft.world.entity.EntityTypes;
 *///?} else {
@@ -397,6 +398,8 @@ public final class TravelGameTest implements FabricClientGameTest {
             context.runOnClient(client -> AfkCinematics.stop());
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
+                // Keep the dismounted pig and boat driver out of the narrow-lens fixture.
+                player.level().getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(20)).forEach(Mob::discard);
                 BlockPos base = player.blockPosition().below();
                 for (BlockPos block : BlockPos.betweenClosed(base.offset(-20, 0, -20), base.offset(20, 12, 20)))
                     player.level().setBlock(block, (block.getY() == base.getY() ? Blocks.STONE : Blocks.AIR).defaultBlockState(),

@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.ohneb.afkcinematics.client.AfkCinematics;
 import dev.ohneb.afkcinematics.client.CinematicInput;
 import dev.ohneb.afkcinematics.client.CinematicMusic;
+import dev.ohneb.afkcinematics.client.MappedInput;
 import dev.ohneb.afkcinematics.client.RenderScope;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 public abstract class MinecraftMixin {
     @WrapMethod(method = "handleKeybinds")
     private void afkCinematics$realOptions(Operation<Void> original) {
+        MappedInput.dispatchWake();
         RenderScope.input(() -> original.call());
     }
 
@@ -34,7 +36,7 @@ public abstract class MinecraftMixin {
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$attack(CallbackInfoReturnable<Boolean> cir) {
         if (AfkCinematics.ownsCamera() && !AfkCinematics.manualControl()) {
-            CinematicInput.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyAttack).afkCinematics$key());
+            CinematicInput.blockAction(Minecraft.getInstance().options.keyAttack);
             cir.setReturnValue(false);
         }
     }
@@ -42,7 +44,7 @@ public abstract class MinecraftMixin {
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$use(CallbackInfo ci) {
         if (AfkCinematics.ownsCamera() && !CinematicInput.allowActivityUse()) {
-            CinematicInput.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyUse).afkCinematics$key());
+            CinematicInput.blockAction(Minecraft.getInstance().options.keyUse);
             ci.cancel();
         }
     }
@@ -50,7 +52,7 @@ public abstract class MinecraftMixin {
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void afkCinematics$hold(boolean down, CallbackInfo ci) {
         if (down && AfkCinematics.ownsCamera() && !AfkCinematics.manualControl()) {
-            CinematicInput.blockInput(((KeyMappingAccess)Minecraft.getInstance().options.keyAttack).afkCinematics$key());
+            CinematicInput.blockAction(Minecraft.getInstance().options.keyAttack);
             ci.cancel();
         }
     }

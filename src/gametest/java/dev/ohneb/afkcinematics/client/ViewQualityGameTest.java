@@ -1,11 +1,12 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.Vec;
-import dev.ohneb.afkcinematics.core.ViewQuality;
-import dev.ohneb.afkcinematics.core.CinematicConfig;
-import dev.ohneb.afkcinematics.core.CinematicSession;
+import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.world.level.block.Blocks;
@@ -23,16 +24,16 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
                 var old = client.level.getBlockState(block);
                 Vec vantage = new Vec(block.getX() - 1, block.getY() + 0.5, block.getZ() + 0.5);
                 Vec direction = new Vec(1, 0, 0);
-                Vec focus = vantage.add(direction.scale(12));
+                Pose view = Pose.lookingAt(vantage, vantage.add(direction.scale(12)));
                 require(WorldScenery.depth(client.level, vantage, direction, false) == ViewQuality.RANGE,
                     "Open view did not reach the bounded sampling distance");
-                double open = WorldScenery.quality(client.level, vantage, focus, true, false);
+                double open = WorldScenery.quality(client.level, view, true, false);
                 require(open > 0, "Loaded open view was rejected");
                 try {
                     client.level.setBlock(block, Blocks.STONE.defaultBlockState(), 3);
                     require(Math.abs(WorldScenery.depth(client.level, vantage, direction, false) - 1) < 0.001,
                         "Depth sample missed the close wall");
-                    require(WorldScenery.quality(client.level, vantage, focus, true, false) < open,
+                    require(WorldScenery.quality(client.level, view, true, false) < open,
                         "Close foreground wall outranked the open view");
                     client.level.setBlock(block, Blocks.WATER.defaultBlockState(), 3);
                     require(WorldScenery.depth(client.level, vantage, direction, false) < 2,
@@ -56,6 +57,9 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
                 require(!geometry.clear(border, border), "Camera owner halo crossed into an unloaded chunk");
                 require(!geometry.visible(border, border.add(new Vec(0, 0, 2)), 0.2),
                     "Expanded sightline accepted an unloaded neighboring shape origin");
+                Vec inside = new Vec(Math.nextDown((double)(edge << 4)), border.y(), border.z());
+                require(WorldScenery.depth(client.level, inside, new Vec(-1, 0, 0), false) == -1,
+                    "Inward depth ray ignored vanilla's extension across the loaded chunk boundary");
             });
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
@@ -131,6 +135,30 @@ public final class ViewQualityGameTest implements FabricClientGameTest {
             });
             context.takeScreenshot(net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions.of("afk-wildlife")
                 .withDestinationDir(java.nio.file.Path.of(System.getProperty("afkcinematics.test.artifacts"))));
+            // Move across the rendered frame. Looking at the old patch of ground must fail this check.
+            Vec step = context.computeOnClient(client -> {
+                double yaw = Math.toRadians(camera(client).yRot());
+                return new Vec(Math.cos(yaw), 0, Math.sin(yaw));
+            });
+            world.getServer().runOnServer(server -> {
+                var animal = server.overworld().getEntity(wildlife.animal().uuid());
+                require(animal != null, "Wildlife fixture lost its server animal");
+                animal.snapTo(animal.getX() + step.x(), animal.getY(), animal.getZ() + step.z(),
+                    animal.getYRot(), animal.getXRot());
+            });
+            context.waitFor(client -> {
+                require(scene() == wildlife, "A one-block step replaced the wildlife take");
+                var animal = client.level.getEntity(wildlife.animal().id());
+                require(animal != null && animal.getUUID().equals(wildlife.animal().uuid()), "Wildlife identity changed");
+                Vec center = WorldGeometry.point(animal.getBoundingBox().getCenter());
+                if (center.distance(wildlife.focus()) < .9) return false;
+                Pose view = cameraPose(client);
+                var window = client.getWindow();
+                double aspect = (double)window.getWidth() / Math.max(1, window.getHeight());
+                require(ViewQuality.frames(view, center, animal.getBbWidth(), animal.getBbHeight(),
+                    fieldOfView(client, true), aspect, AfkCinematics.config().letterbox), "The moving cow was cropped");
+                return view.lookAhead(view.position().distance(center)).distance(center) < .2;
+            }, 120);
             world.getServer().runOnServer(server -> {
                 var animal = server.overworld().getEntity(wildlife.animal().uuid());
                 require(animal != null, "Wildlife fixture lost its server animal");

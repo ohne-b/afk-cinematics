@@ -1,8 +1,8 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.core.InputState;
-import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
+import dev.ohneb.afkcinematics.core.input.InputState;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 //? if >=1.21.9 {
@@ -18,6 +18,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.HitResult;
 
 import static dev.ohneb.afkcinematics.client.AfkCinematics.*;
+import static dev.ohneb.afkcinematics.client.MappedInput.clearBinding;
+import static dev.ohneb.afkcinematics.client.MappedInput.clearBindings;
 
 /** Physical key ownership outlives a cinematic, a screen, and even a world change. */
 public final class CinematicInput {
@@ -32,10 +34,12 @@ public final class CinematicInput {
     static void resetHeld() {
         pendingChat = null;
         INPUT.resetHeld();
+        MappedInput.resetObserved();
     }
 
     static void stopped() {
         pendingChat = null;
+        MappedInput.stopped();
         cancelFishingUse();
     }
 
@@ -50,11 +54,13 @@ public final class CinematicInput {
         *///?} else if >=1.21.9 {
         client.openChatScreen(commandChat ? ChatComponent.ChatMethod.COMMAND : ChatComponent.ChatMethod.MESSAGE);
         //?} else {
-        /*((dev.ohneb.afkcinematics.mixin.ChatAccess)client).afkCinematics$chat(commandChat ? "/" : "");
+        /*((dev.ohneb.afkcinematics.mixin.input.ChatAccess)client).afkCinematics$chat(commandChat ? "/" : "");
         *///?}
     }
 
     static boolean busy(LocalPlayer player) {
+        // A held controller action prevents idle entry. Chat can consume it during an existing view.
+        if (!ownsCamera() && MappedInput.busy()) return true;
         if (fishingUse == null ? INPUT.held() : INPUT.heldExcept(token(fishingUse))) return true;
         var options = Minecraft.getInstance().options;
         return movementInput(player) || options.keyUp.isDown() || options.keyDown.isDown()
@@ -82,7 +88,18 @@ public final class CinematicInput {
         if (screen instanceof InBedChatScreen) return bedScreen(screen);
         return !sleeping() && screen instanceof ChatScreen && canChat();
     }
+
     public static boolean chatting() { return allowsChat(screen()); }
+
+    private static boolean toggleEnabled(KeyMapping binding) {
+        var options = Minecraft.getInstance().options;
+        //? if >=1.21.9 {
+        if (binding == options.keyAttack) return options.toggleAttack().get();
+        if (binding == options.keyUse) return options.toggleUse().get();
+        //?}
+        return binding == options.keyShift && options.toggleCrouch().get()
+            || binding == options.keySprint && options.toggleSprint().get();
+    }
 
     public static void screenChanged(Screen next) {
         observeSleep();
@@ -91,13 +108,19 @@ public final class CinematicInput {
         if (retainedChat == null) { stop(); return; }
         cancelFishingUse();
         INPUT.consumeHeld();
+        MappedInput.consumeObserved();
+        // Vanilla can restore a held physical key after a context reset without sending a press.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
-            if (binding.isDown()) INPUT.consume(token(((KeyMappingAccess)binding).afkCinematics$key()));
+            if (!binding.isDown() || binding.isUnbound() || toggleEnabled(binding)) continue;
+            var key = ((KeyMappingAccess)binding).afkCinematics$key();
+            if (!suppressed(key) && !MappedInput.held(key)) INPUT.consume(token(key));
         }
-        // Vanilla's screen close restores physical key states; quarantine them before that can happen.
+        // Quarantine every shared mapping before vanilla restores physical key states.
+        // The consumed keys are now known, so a single pass covers all their bindings.
         for (var binding : Minecraft.getInstance().options.keyMappings) {
-            InputConstants.Key key = ((KeyMappingAccess)binding).afkCinematics$key();
-            if (INPUT.consumed(token(key))) clearBindings(key);
+            var access = (KeyMappingAccess)binding;
+            var key = access.afkCinematics$key();
+            if (INPUT.consumed(token(key)) || MappedInput.held(key)) clearBinding(access);
         }
     }
 
@@ -120,7 +143,8 @@ public final class CinematicInput {
             return true;
         }
         if (INPUT.release(token)) clearBindings(key);
-        return false;
+        // Vanilla would forward this physical release to KeyMapping.set(key, false).
+        return MappedInput.held(key);
     }
 
     public static boolean handle(InputConstants.Key key, int action, boolean screenshot) {
@@ -128,54 +152,67 @@ public final class CinematicInput {
         observeSleep();
         long token = token(key);
         if (action == InputConstants.RELEASE) return release(key, token);
-        var options = Minecraft.getInstance().options;
-        // The view can end while this chat stays open. Its typed keys still belong to the screen.
-        if (retainedChat != null && screen() == retainedChat) {
-            recordInput();
-            if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
-            INPUT.consume(token);
-            clearBindings(key);
-            // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
-            if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
-                && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
-                if (action == InputConstants.PRESS) stop();
-                return true;
-            }
-            return false;
-        }
+        if (inRetainedChat()) return chatInput(key, action, screenshot);
         if (INPUT.consumed(token)) return true;
-        boolean dangerous = matches(options.keyAttack, key) || matches(options.keyUse, key) || matches(options.keyDrop, key);
         if (screenshot && action == InputConstants.PRESS) {
             // Capture handlers read the event directly; shared bindings and repeats stay suppressed.
             if (ownsCamera()) INPUT.suppress(token);
             return false;
         }
         if (screenshot) return INPUT.suppressed(token);
-        if (screen() == null && (matches(TOGGLE, key) || matches(SETTINGS, key) || matches(NEXT, key))) {
-            INPUT.consume(token);
-            clearBindings(key);
-            if (action == InputConstants.PRESS) {
-                if (matches(SETTINGS, key)) openSettings();
-                else if (matches(TOGGLE, key)) {
-                    if (ownsCamera() || manualControl()) stop();
-                    else requestStart();
-                } else nextShot();
-            }
+        if (screen() == null && control(key, action)) return true;
+        return gameplayInput(key);
+    }
+
+    // The view can end while this chat stays open. Its typed keys still belong to the screen.
+    static boolean inRetainedChat() { return retainedChat != null && screen() == retainedChat; }
+
+    private static boolean chatInput(InputConstants.Key key, int action, boolean screenshot) {
+        recordInput();
+        long token = token(key);
+        if (INPUT.suppressed(token) && !INPUT.consumed(token)) return true;
+        consume(key);
+        // Leave printable bindings, mouse clicks and screenshots to vanilla's bed screen.
+        if (bedScreen(retainedChat) && !screenshot && matches(TOGGLE, key)
+            && key.getName().matches("key[.]keyboard[.]f[0-9]{1,2}")) {
+            if (action == InputConstants.PRESS) stop();
             return true;
         }
-        if (canChat() && screen() == null && (matches(options.keyChat, key) || matches(options.keyCommand, key))) {
-            if (INPUT.suppressed(token)) return true;
-            INPUT.consume(token);
-            clearBindings(key);
-            if (action == InputConstants.PRESS) {
-                pendingChat = active();
-                commandChat = !matches(options.keyChat, key);
-            }
+        return false;
+    }
+
+    private static boolean control(InputConstants.Key key, int action) {
+        boolean toggle = matches(TOGGLE, key), settings = matches(SETTINGS, key);
+        if (toggle || settings || matches(NEXT, key)) {
+            consume(key);
+            if (action != InputConstants.PRESS) return true;
+            if (settings) openSettings();
+            else if (!toggle) nextShot();
+            else if (ownsCamera() || manualControl()) stop();
+            else requestStart();
             return true;
         }
-        boolean fishing = !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
-            && !matches(options.keyDrop, key) && !movementBinding(key) && allowActivityUse();
-        boolean suppressed = INPUT.press(token, ownsCamera() && dangerous && !manualControl() && !fishing);
+        if (!canChat()) return false;
+        var options = Minecraft.getInstance().options;
+        boolean chat = matches(options.keyChat, key);
+        if (!chat && !matches(options.keyCommand, key)) return false;
+        if (suppressed(key)) return true;
+        consume(key);
+        if (action == InputConstants.PRESS) {
+            pendingChat = active();
+            commandChat = !chat;
+        }
+        return true;
+    }
+
+    private static void consume(InputConstants.Key key) {
+        INPUT.consume(token(key));
+        clearBindings(key);
+    }
+
+    private static boolean gameplayInput(InputConstants.Key key) {
+        boolean fishing = fishingUse(key);
+        boolean suppressed = INPUT.press(token(key), MappedInput.held(key) || !fishing && wakesCamera(key));
         if (fishing && !suppressed) {
             fishingUse = key;
             recordInput();
@@ -196,10 +233,44 @@ public final class CinematicInput {
     public static boolean suppressed(InputConstants.Key key) { return INPUT.suppressed(token(key)); }
     public static boolean retainsInput(InputConstants.Key key) { return suppressed(key) || key.equals(fishingUse) || manualControl() && INPUT.held(token(key)); }
 
+    // A positive keyboard poll can recover a press missed during a context change.
+    // A reset or a negative poll cannot replace the physical release of an owned key.
+    public static void restoredPress(InputConstants.Key key) {
+        if (gameplayKey(key) && !suppressed(key)) INPUT.press(token(key), MappedInput.held(key));
+    }
+
     private static boolean movementBinding(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         return matches(options.keyUp, key) || matches(options.keyDown, key) || matches(options.keyLeft, key)
             || matches(options.keyRight, key) || matches(options.keyJump, key) || matches(options.keyShift, key) || matches(options.keySprint, key);
+    }
+
+    private static boolean inventoryBinding(InputConstants.Key key) {
+        var options = Minecraft.getInstance().options;
+        if (matches(options.keyInventory, key) || matches(options.keySwapOffhand, key)
+            || matches(options.keyPickItem, key)) return true;
+        for (var slot : options.keyHotbarSlots) if (matches(slot, key)) return true;
+        return false;
+    }
+
+    static boolean fishingUse(InputConstants.Key key) {
+        var options = Minecraft.getInstance().options;
+        return !manualControl() && matches(options.keyUse, key) && !matches(options.keyAttack, key)
+            && !matches(options.keyDrop, key) && !movementBinding(key) && !inventoryBinding(key) && allowActivityUse();
+    }
+
+    private static boolean actionBinding(InputConstants.Key key) {
+        var options = Minecraft.getInstance().options;
+        return matches(options.keyAttack, key) || matches(options.keyUse, key) || matches(options.keyDrop, key);
+    }
+
+    static boolean gameplayKey(InputConstants.Key key) {
+        return store() != null && !key.equals(InputConstants.UNKNOWN) && Minecraft.getInstance().player != null
+            && (movementBinding(key) || actionBinding(key) || inventoryBinding(key));
+    }
+
+    private static boolean wakesCamera(InputConstants.Key key) {
+        return ownsCamera() && !manualControl() && actionBinding(key);
     }
 
     public static boolean allowActivityUse() {
@@ -218,19 +289,22 @@ public final class CinematicInput {
         return actor == Minecraft.getInstance().player && allowActivityUse() && (manualControl() || actor.getItemInHand(hand).is(Items.FISHING_ROD));
     }
 
-    private static void clearBindings(InputConstants.Key key) {
-        KeyMapping.set(key, false);
-        for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
-            if (matches(binding, key)) {
-                binding.setDown(false);
-                ((KeyMappingAccess)binding).afkCinematics$clicks(0);
-            }
-        }
-    }
-
     public static void blockInput(InputConstants.Key key) {
         if (chatting()) INPUT.consume(token(key));
         else INPUT.press(token(key), true);
+        clearBindings(key);
+        if (!chatting() && !manualControl()) stop();
+    }
+
+    static boolean mappedWake(InputConstants.Key key) {
+        return wakesCamera(key) && !fishingUse(key);
+    }
+
+    public static void blockAction(KeyMapping binding) {
+        var key = ((KeyMappingAccess)binding).afkCinematics$key();
+        boolean mapped = MappedInput.suppressObserved(binding, key);
+        if (INPUT.held(token(key))) INPUT.suppress(token(key));
+        else if (!mapped && binding.isDown() && !toggleEnabled(binding)) MappedInput.hold(binding, key);
         clearBindings(key);
         if (!chatting() && !manualControl()) stop();
     }

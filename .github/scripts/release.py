@@ -112,19 +112,29 @@ def validate_jar(path, target, version, license_text):
         games = target.get("game_versions", target["minecraft"]).splitlines()
         if target["loader"] == "fabric":
             meta = json.loads(jar.read("fabric.mod.json"))
+            # The supported loader minimum is independent of the build toolchain.
+            required = {"minecraft": games if len(games) > 1 else games[0],
+                        "fabricloader": ">=0.19.3", "fabric-api": "*", "java": f">={target['java']}"}
+            depends = meta.get("depends", {})
+            for name, requirement in required.items():
+                if not isinstance(depends, dict) or depends.get(name) != requirement:
+                    raise ValueError(f"Expected {name} requirement {requirement} in {path.name}")
             valid = (meta["id"] == MOD_ID and meta["version"] == expected
                      and meta["environment"] == "client" and meta["license"] == "GPL-3.0-only"
-                     and meta["depends"]["minecraft"] == (games if len(games) > 1 else games[0])
                      and "META-INF/neoforge.mods.toml" not in names)
         else:
             meta = tomllib.loads(jar.read("META-INF/neoforge.mods.toml").decode())
-            minecraft = next(d for d in meta["dependencies"][MOD_ID] if d["modId"] == "minecraft")
-            neoforge = next(d for d in meta["dependencies"][MOD_ID] if d["modId"] == "neoforge")
+            required = {"minecraft": ",".join(f"[{game}]" for game in games),
+                        "neoforge": target["neoforge_range"]}
+            dependencies = meta.get("dependencies", {}).get(MOD_ID, [])
+            for name, requirement in required.items():
+                matches = [dep for dep in dependencies if dep.get("modId") == name]
+                if (len(matches) != 1 or matches[0].get("type") != "required"
+                        or matches[0].get("side") != "CLIENT" or matches[0].get("versionRange") != requirement):
+                    raise ValueError(f"Expected one required client dependency on {name} {requirement} in {path.name}")
             valid = (meta["mods"][0]["modId"] == MOD_ID and meta["mods"][0]["version"] == expected
-                     and meta["license"] == "GPL-3.0-only"
-                     and minecraft["versionRange"] == ",".join(f"[{game}]" for game in games)
-                     and neoforge["versionRange"] == target["neoforge_range"]
-                     and minecraft["side"] == "CLIENT" and "fabric.mod.json" not in names)
+                     and meta.get("modLoader") == "javafml" and meta.get("loaderVersion") == "[4,)"
+                     and meta["license"] == "GPL-3.0-only" and "fabric.mod.json" not in names)
         if not valid:
             raise ValueError(f"Wrong version, loader or license in {path.name}")
 

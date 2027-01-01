@@ -1,20 +1,24 @@
 package dev.ohneb.afkcinematics.core;
 
 /** Visible half-width and half-height at unit depth, after the letterbox crop. */
-record Projection(double horizontal, double vertical) {
-    static Projection perspective(double fov, double aspect, boolean bars) {
+public record Projection(double horizontal, double vertical) {
+    /** The subject and padded half-extents are fractions of the rendered player box. */
+    public static final double PLAYER_ANCHOR = .65;
+    public static final double PLAYER_WIDTH_FACTOR = .6, PLAYER_HEIGHT_FACTOR = .7;
+
+    public static Projection perspective(double fov, double aspect, boolean bars) {
         double slope = Math.tan(Math.toRadians(fov) * .5);
         return new Projection(slope * aspect, slope * (bars ? 1 - 2 * Letterbox.BAR_HEIGHT : 1));
     }
 
     // Choose a distance once per search, independently of live sprint and water modifiers.
-    static double distanceScale(double fov) {
+    public static double distanceScale(double fov) {
         return Math.clamp(Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov) * .5), .4, 1);
     }
 
     // A centered view must fit the body even at an oblique angle. Bound its vertical
     // projection by the enclosing sphere and its lateral span by the horizontal diagonal.
-    double trackingDistance(double width, double height) {
+    public double trackingDistance(double width, double height) {
         double span = Math.sqrt(2) * width;
         double radius = Math.hypot(span, height);
         double across = radius + span / horizontal;
@@ -22,20 +26,20 @@ record Projection(double horizontal, double vertical) {
         return Math.max(across, upright);
     }
 
-    record Axes(Vec forward, Vec right, Vec up) {
-        static Axes of(Pose pose) {
+    public record Axes(Vec forward, Vec right, Vec up) {
+        public static Axes of(Pose pose) {
             double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());
             double sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
             return new Axes(new Vec(-sy * cp, -sp, cy * cp), new Vec(cy, 0, sy), new Vec(-sy * sp, cp, cy * sp));
         }
     }
 
-    Vec ray(Axes axes, double x, double y) {
+    public Vec ray(Axes axes, double x, double y) {
         Vec direction = axes.forward.add(axes.right.scale(horizontal * x)).add(axes.up.scale(vertical * y));
         return direction.scale(1 / direction.length());
     }
 
-    boolean fits(Pose camera, Vec center, double halfWidth, double halfHeight, double fill) {
+    public boolean fits(Pose camera, Vec center, double halfWidth, double halfHeight, double fill) {
         Axes axes = Axes.of(camera);
         Vec offset = center.subtract(camera.position());
         return fitsAxis(axes.forward, axes.right, horizontal * fill, offset, halfWidth, halfHeight)
@@ -53,7 +57,7 @@ record Projection(double horizontal, double vertical) {
         return normal.dot(offset) > extent;
     }
 
-    Vec frame(Vec camera, Vec subject, Vec aim, double width, double height) {
+    public Vec frame(Vec camera, Vec subject, Vec aim, double width, double height) {
         Vec offset = subject.subtract(camera);
         double reach = offset.length();
         double radius = Math.hypot(width, height);
@@ -124,7 +128,20 @@ record Projection(double horizontal, double vertical) {
         return new Pose(pose.position(), pose.yaw(), Math.toDegrees(pitch));
     }
 
-    Shot pan(Shot shot, Vec subject, double width, double height) {
+    /** Preserve the chosen yaw and only tilt down if a tight view needs foot room.
+     * If even the unpadded box cannot fit, keep the head in frame. */
+    public Pose frameStanding(Pose pose, Vec center, double width, double height, double requestedPitch) {
+        Vec offset = center.subtract(pose.position());
+        Pose desired = tilt(new Pose(pose.position(), pose.yaw(), requestedPitch), offset, width, height);
+        if (desired.pitch() <= pose.pitch()) return pose;
+        double angle = Math.toRadians(pose.yaw());
+        double depth = offset.z() * Math.cos(angle) - offset.x() * Math.sin(angle);
+        // Keep the crown just inside the upper plane even at the tightest pitch.
+        double limit = Math.toDegrees(Math.atan(vertical) - Math.atan2(offset.y() + height, depth) - 1e-6);
+        return new Pose(pose.position(), pose.yaw(), Math.clamp(limit, pose.pitch(), desired.pitch()));
+    }
+
+    public Shot pan(Shot shot, Vec subject, double width, double height) {
         // Shorten both ends equally so every pace crosses the player at the midpoint.
         Vec offset = subject.subtract(shot.start());
         double low = 0, high = 1;
@@ -137,7 +154,7 @@ record Projection(double horizontal, double vertical) {
                 low = scale;
             } else high = scale;
         }
-        return new Shot(shot.type(), shot.start(), shot.control(), shot.end(),
+        return new Shot(shot.type(), shot.path(),
             subject.lerp(shot.focusStart(), low), subject.lerp(shot.focusEnd(), low), shot.duration());
     }
 }

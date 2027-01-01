@@ -1,9 +1,13 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
+import dev.ohneb.afkcinematics.testmixin.LegacyKeyboardInvoker;
 import dev.ohneb.afkcinematics.testmixin.LegacyMouseInvoker;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -11,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import org.lwjgl.glfw.GLFW;
 
 @SuppressWarnings("UnstableApiUsage")
 public final class LegacyInputGameTest implements FabricClientGameTest {
@@ -40,6 +45,8 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
             context.waitTicks(20);
+            mappedToggle(context);
+            mouseToggle(context);
             start(context);
             context.runOnClient(client -> client.options.touchscreen().set(true));
             button(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
@@ -74,6 +81,79 @@ public final class LegacyInputGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void mappedToggle(ClientGameTestContext context) {
+        start(context);
+        context.runOnClient(client -> {
+            var crouch = client.options.keyShift;
+            var previous = ((KeyMappingAccess)crouch).afkCinematics$key();
+            boolean toggle = client.options.toggleCrouch().get();
+            try {
+                client.options.toggleCrouch().set(true);
+                crouch.setKey(((KeyMappingAccess)client.options.keyDrop).afkCinematics$key());
+                KeyMapping.resetMapping();
+                crouch.setDown(true);
+                require(!AfkCinematics.ownsCamera() && !crouch.isDown(), "Shared Drop did not suppress the toggle");
+                crouch.setDown(false);
+                crouch.setDown(true);
+                require(crouch.isDown(), "Legacy toggle release did not restore controller input");
+                crouch.setDown(false);
+                require(crouch.isDown(), "Releasing the controller cleared a latched toggle");
+            } finally {
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(toggle);
+                crouch.setKey(previous);
+                KeyMapping.resetMapping();
+            }
+        });
+    }
+
+    private static void mouseToggle(ClientGameTestContext context) {
+        int side = GLFW.GLFW_MOUSE_BUTTON_4;
+        var oldKey = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyShift).afkCinematics$key());
+        boolean oldToggle = context.computeOnClient(client -> client.options.toggleCrouch().get());
+        try {
+            context.runOnClient(client -> {
+                client.options.touchscreen().set(false);
+                client.options.toggleCrouch().set(true);
+                client.options.keyShift.setKey(InputConstants.Type.MOUSE.getOrCreate(side));
+                KeyMapping.resetMapping();
+                KeyMapping.resetToggleKeys();
+                AfkCinematics.requestStart();
+            });
+            context.waitFor(client -> AfkCinematics.showing(), 240);
+            button(context, side, InputConstants.PRESS);
+            context.runOnClient(client -> require(client.options.keyShift.isDown(), "Mouse crouch did not latch"));
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> {
+                require(AfkCinematics.screen() == null && AfkCinematics.manualControl(), "Chat interrupted manual control");
+                require(!client.options.keyShift.isDown(), "Chat kept a held mouse toggle active");
+            });
+            button(context, side, InputConstants.RELEASE);
+            button(context, side, InputConstants.PRESS);
+            context.runOnClient(client -> require(client.options.keyShift.isDown(), "A new mouse toggle press was suppressed"));
+        } finally {
+            button(context, side, InputConstants.RELEASE);
+            context.runOnClient(client -> {
+                if (AfkCinematics.screen() instanceof ChatScreen) AfkCinematics.showScreen(null);
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(oldToggle);
+                client.options.keyShift.setKey(oldKey);
+                KeyMapping.resetMapping();
+                AfkCinematics.stop();
+            });
+        }
+    }
+
+    private static void tap(ClientGameTestContext context, int key) {
+        context.runOnClient(client -> {
+            var keyboard = (LegacyKeyboardInvoker)client.keyboardHandler;
+            keyboard.press(AfkCinematics.window(), key, 0, InputConstants.PRESS, 0);
+            keyboard.press(AfkCinematics.window(), key, 0, InputConstants.RELEASE, 0);
+        });
     }
 
     static void start(ClientGameTestContext context) {

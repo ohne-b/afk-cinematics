@@ -63,9 +63,10 @@ if (providers.gradleProperty("smokeTest").isPresent) {
         register("ohneb_afk_cinematics_smoke") { sourceSet(sourceSets["smoke"]) }
     }
     loom.runs.named("client") {
-        source(sourceSets["smoke"])
-        vmArg("-Dafkcinematics.smoke.result=${rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath}")
-        providers.gradleProperty("sceneWorld").orNull?.let { vmArg("-Dafkcinematics.smoke.world=$it") }
+        runDirectory.set(layout.buildDirectory.dir("run/smoke"))
+        sourceSet.set("smoke")
+        systemProperties.put("afkcinematics.smoke.result", rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath)
+        providers.gradleProperty("sceneWorld").orNull?.let { systemProperties.put("afkcinematics.smoke.world", it) }
     }
 }
 
@@ -87,13 +88,13 @@ if (minecraftVersion == "1.21.11" || minecraftVersion == "1.21.8") {
         sourceSets["gametest"].resources.setSrcDirs(listOf(rootProject.file("src/legacytest/resources")))
     }
     loom.runs.named("clientGameTest") {
-        vmArg("-Dafkcinematics.test.artifacts=${rootProject.file("artifacts/gametest-${project.name}").absolutePath}")
-        providers.gradleProperty("naturalSeconds").orNull?.let { vmArg("-Dafkcinematics.test.naturalSeconds=$it") }
-        providers.gradleProperty("cinematicCapture").orNull?.let { vmArg("-Dafkcinematics.test.capture=$it") }
-        providers.gradleProperty("cinematicScene").orNull?.let { vmArg("-Dafkcinematics.test.scene=$it") }
-        providers.gradleProperty("cinematicShots").orNull?.let { vmArg("-Dafkcinematics.test.shots=$it") }
+        systemProperties.put("afkcinematics.test.artifacts", rootProject.file("artifacts/gametest-${project.name}").absolutePath)
+        providers.gradleProperty("naturalSeconds").orNull?.let { systemProperties.put("afkcinematics.test.naturalSeconds", it) }
+        providers.gradleProperty("cinematicCapture").orNull?.let { systemProperties.put("afkcinematics.test.capture", it) }
+        providers.gradleProperty("cinematicScene").orNull?.let { systemProperties.put("afkcinematics.test.scene", it) }
+        providers.gradleProperty("cinematicShots").orNull?.let { systemProperties.put("afkcinematics.test.shots", it) }
         // Use real packet timing; Fabric's packet synchronizer can stall world startup.
-        vmArg("-Dfabric.client.gametest.disableNetworkSynchronizer=true")
+        systemProperties.put("fabric.client.gametest.disableNetworkSynchronizer", "true")
     }
 }
 
@@ -113,13 +114,4 @@ tasks.processResources {
     exclude("META-INF/neoforge.mods.toml")
 }
 
-tasks.jar {
-    dependsOn(":core:classes")
-    from(project(":core").layout.buildDirectory.dir("classes/java/main"))
-    from(rootProject.file("LICENSE.md"))
-}
-
-tasks.named<Jar>("sourcesJar") {
-    from(rootProject.file("core/src/main/java"))
-    from(rootProject.file("LICENSE.md"))
-}
+apply(from = rootProject.file("gradle/packaging.gradle.kts"))

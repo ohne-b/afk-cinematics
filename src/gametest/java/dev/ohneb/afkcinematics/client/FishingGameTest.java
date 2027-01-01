@@ -1,13 +1,16 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicSession;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
@@ -17,9 +20,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.function.Consumer;
 import static dev.ohneb.afkcinematics.client.TestSupport.*;
 
 @SuppressWarnings({"UnstableApiUsage", "unchecked"})
@@ -74,8 +79,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             });
             screenshot(context, "fishing-angler");
             var releaseCapture = context.computeOnClient(client -> AfkCinematics.holdForScreenshot());
-            var heldView = context.computeOnClient(client -> new dev.ohneb.afkcinematics.core.Pose(
-                WorldGeometry.point(camera(client).position()), camera(client).yRot(), camera(client).xRot()));
+            var heldView = context.computeOnClient(TestSupport::cameraPose);
             BlockPos obstruction = context.computeOnClient(client -> {
                 var angler = client.player.position().add(0, client.player.getBbHeight() * .65, 0);
                 var view = camera(client).position();
@@ -97,16 +101,20 @@ public final class FishingGameTest implements FabricClientGameTest {
             context.waitFor(client -> client.level.getBlockState(obstruction).isAir());
             context.waitTicks(20);
             context.runOnClient(client -> require(!AfkCinematics.ownsCamera(), "The same cast restarted after cancellation"));
+            changedUseTarget(context, true);
+            changedUseTarget(context, false);
             start(context);
             context.runOnClient(client -> {
                 client.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(.1);
                 client.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MUSIC).set(.1);
                 client.getMusicManager().stopPlaying();
-                ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$delay(12000);
+                ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$delay(12000);
                 AfkCinematics.config().music = true;
             });
             context.waitFor(client -> CinematicMusic.manages(), 80);
             context.waitFor(client -> AfkCinematics.showing(), 60);
+            var firstCast = context.computeOnClient(client -> client.player.fishing);
+            context.runOnClient(client -> checkRebound(null));
             Shot waitingTake = context.computeOnClient(client -> revealedShot);
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
@@ -123,21 +131,32 @@ public final class FishingGameTest implements FabricClientGameTest {
             screenshot(context, "fishing-bite");
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing != null,
                 "A bite triggered automatic reeling"));
-            var track = context.computeOnClient(client -> ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current());
+            var track = context.computeOnClient(client -> {
+                require(AfkCinematics.showing(), "The fishing shot ended before the reel");
+                require(CinematicMusic.manages(), "The camera lost its track before reeling");
+                return ((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current();
+            });
             float trackVolume = context.computeOnClient(client -> track.getVolume());
+            long reelStarted = System.nanoTime();
             click(context);
             context.waitFor(client -> client.player.fishing == null && !AfkCinematics.ownsCamera(), 40);
             context.waitTicks(30);
-            context.runOnClient(client -> require(CinematicMusic.manages()
-                && ((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track
-                && track.getVolume() + .001F >= trackVolume, "Reeling faded or restarted the track before another cast"));
+            context.runOnClient(client -> {
+                long elapsed = (System.nanoTime() - reelStarted) / 1_000_000;
+                var music = (dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager();
+                require(CinematicMusic.manages(), "Lost ownership " + elapsed + " ms after reeling, active="
+                    + client.getSoundManager().isActive(track) + ", volume=" + track.getVolume());
+                require(music.afkCinematics$current() == track, "Reeling restarted the track after " + elapsed + " ms");
+                require(track.getVolume() + .001F >= trackVolume, "Reeling changed volume from " + trackVolume
+                    + " to " + track.getVolume() + " after " + elapsed + " ms");
+            });
             world.getServer().runOnServer(server -> require(server.getPlayerList().getPlayers().getFirst().fishing == null,
                 "The real reel action did not reach the server"));
 
             click(context);
             context.waitFor(client -> FishingActivity.hook(client.player, client.level) != null, 100);
             context.waitFor(client -> AfkCinematics.showing(), 100);
-            context.runOnClient(client -> require(((dev.ohneb.afkcinematics.mixin.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track,
+            context.runOnClient(client -> require(((dev.ohneb.afkcinematics.mixin.audio.MusicManagerAccess)client.getMusicManager()).afkCinematics$current() == track,
                 "Recasting restarted the fishing soundtrack"));
             context.waitTicks(20);
             context.runOnClient(client -> {
@@ -166,6 +185,7 @@ public final class FishingGameTest implements FabricClientGameTest {
             var manualOwner = (CinematicSession)context.computeOnClient(client -> cameraOwner());
             context.waitFor(client -> manualOwner.fishingView(), 100);
             context.runOnClient(client -> {
+                checkRebound(firstCast);
                 // Simulate a removal packet after tick planning but before render extraction.
                 FishingHook hook = client.player.fishing;
                 try {
@@ -208,6 +228,65 @@ public final class FishingGameTest implements FabricClientGameTest {
                 focused = null;
             });
         }
+    }
+
+    private static void checkRebound(FishingHook previous) {
+        var owner = AfkCinematics.active();
+        require(owner != null && owner.sameCast(), "Missing cast before the bite");
+        var hook = owner.context.player.fishing;
+        var position = hook.position();
+        double oldY = hook.yOld;
+        var subject = owner.context.subject(.5F);
+        double aim = FishingActivity.target(hook, .5F, subject).y();
+        try {
+            // The aim is .12 above water. Lift only the client float to .42 above it.
+            double lifted = subject.y() + aim + .30;
+            hook.setPos(position.x, lifted, position.z);
+            hook.yOld = lifted;
+            require(hook != previous && FishingActivity.hook(owner.context.player, owner.context.world, previous) == null,
+                "A new float inherited the previous cast's rebound allowance");
+            require(owner.sameCast() && owner.validActivity(), "The rebound lost the current cast");
+            require(CinematicInput.allowActivityUse(), "The rebound blocked the rod");
+            require(FishingActivity.target(hook, .5F, subject).y() == aim, "The aim rose with the float");
+            hook.setPos(position.x, lifted + .25, position.z);
+            require(!owner.sameCast(), "The camera followed a float clear of the water");
+        } finally {
+            hook.setPos(position.x, position.y, position.z);
+            hook.yOld = oldY;
+        }
+    }
+
+    private static void changedUseTarget(ClientGameTestContext context, boolean broadcast) {
+        start(context);
+        context.runOnClient(client -> {
+            var use = client.options.keyUse;
+            var key = ((KeyMappingAccess)use).afkCinematics$key();
+            Consumer<Boolean> press = broadcast ? down -> KeyMapping.set(key, down) : use::setDown;
+            var previous = client.hitResult;
+            var player = client.player;
+            try {
+                client.hitResult = BlockHitResult.miss(player.getEyePosition(), Direction.UP, player.blockPosition());
+                require(CinematicInput.allowActivityUse(), "The rod must be usable before the target changes");
+                press.accept(true);
+                if (broadcast) KeyMapping.click(key);
+                require(AfkCinematics.ownsCamera() && use.isDown(), "A valid controller rod press was rejected");
+
+                client.hitResult = new BlockHitResult(player.getEyePosition(), Direction.UP, player.blockPosition(), false);
+                MappedInput.dispatchWake();
+                require(!AfkCinematics.ownsCamera() && !use.isDown() && !use.consumeClick(),
+                    "A changed target let controller Use reach a block");
+                press.accept(true);
+                KeyMapping.click(key);
+                require(!use.isDown() && !use.consumeClick(), "A cancelled controller rod press repeated");
+                press.accept(false);
+                press.accept(true);
+                KeyMapping.click(key);
+                require(use.isDown() && use.consumeClick(), "The controller release did not restore fresh Use");
+            } finally {
+                press.accept(false);
+                client.hitResult = previous;
+            }
+        });
     }
 
     private static void click(ClientGameTestContext context) {

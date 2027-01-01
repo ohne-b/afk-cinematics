@@ -1,12 +1,13 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
-import dev.ohneb.afkcinematics.core.CinematicSession;
 import dev.ohneb.afkcinematics.core.Letterbox;
-import dev.ohneb.afkcinematics.core.MovingGeometry;
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
+import dev.ohneb.afkcinematics.core.director.CinematicSession;
+import dev.ohneb.afkcinematics.core.travel.MovingGeometry;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +25,7 @@ final class ActiveCinematic {
     final MovingGeometry rig;
     private final CinematicConfig config;
     private final Vec3 anchor;
+    private final WorldGeometry world;
     private final PlayerContext.Bed bed;
     private Entity vehicle;
     private FishingHook hook;
@@ -39,7 +41,7 @@ final class ActiveCinematic {
         this.config = config;
         anchor = context.player.position();
         Vec subject = context.subject(1);
-        WorldGeometry world = new WorldGeometry(context.world);
+        world = new WorldGeometry(context.world);
         bed = context.player.isSleeping() ? context.bed() : null;
         activity = bed != null ? Scene.Kind.SLEEP : context.activity(manual, Scene.Kind.PLAYER);
         vehicle = context.player.getVehicle();
@@ -50,7 +52,7 @@ final class ActiveCinematic {
             rig = null;
             session = new CinematicSession(subject, context.vanillaPose, context.player.getYRot(), config, world, random);
         } else {
-            rig = new MovingGeometry(world.forScene(null), subject, now);
+            rig = new MovingGeometry(world.forScene(null), subject, now, config.motion);
             rig.framing(activity, config.frontTravel);
             course = context.initialBearing();
             if (activity.travel() || manual) rig.course(course);
@@ -66,7 +68,7 @@ final class ActiveCinematic {
     boolean applied() { return appliedCamera != null; }
 
     boolean sameCast() {
-        return hook != null && hook == FishingActivity.hook(context.player, context.world);
+        return hook != null && hook == context.liveCast(activity);
     }
 
     boolean finishedCast() {
@@ -95,7 +97,7 @@ final class ActiveCinematic {
         if (rig == null || session.capturing()) return;
         if (manual) {
             Scene.Kind next = context.activity(true, activity);
-            FishingHook cast = next == Scene.Kind.FISHING ? FishingActivity.hook(context.player, context.world) : null;
+            FishingHook cast = next == Scene.Kind.FISHING ? context.liveCast(activity) : null;
             Entity mount = context.player.getVehicle();
             if (next != activity || cast != hook || mount != vehicle) {
                 activity = next;
@@ -132,8 +134,9 @@ final class ActiveCinematic {
         var window = client.getWindow();
         var player = context.player;
         var mount = player.getVehicle();
-        double width = Math.max(player.getBbWidth(), mount == null ? 0 : mount.getBbWidth()) * .6;
-        double height = Math.max(player.getBbHeight() * .7, mount == null ? 0 : mount.getBbHeight() + .5);
+        double width = Math.max(player.getBbWidth(), mount == null ? 0 : mount.getBbWidth()) * Projection.PLAYER_WIDTH_FACTOR;
+        double height = Math.max(player.getBbHeight() * Projection.PLAYER_HEIGHT_FACTOR,
+            mount == null ? 0 : mount.getBbHeight() + .5);
         session.viewport(config.fieldOfView(WorldLens.narrowest(client)),
             (double)window.getWidth() / Math.max(1, window.getHeight()), config.letterbox, width, height);
     }
@@ -143,11 +146,15 @@ final class ActiveCinematic {
         // A hook or mount can disappear after planning and before this frame commits the shot.
         updateActivity();
         updateViewport(client);
-        if (rig == null) return true;
 
         var player = context.player;
         float partial = context.world.tickRateManager().isEntityFrozen(player) ? 1 : delta;
         Vec subject = context.subject(partial);
+        if (rig == null) {
+            // Compose around the bed midpoint, but measure range from the sleeper at its head.
+            world.renderedPlayer(subject);
+            return true;
+        }
         rig.framing(activity, config.frontTravel);
         if (!rig.follow(subject, now, session.capturing(), grounded())) return false;
         if (!session.capturing() && session.showing() && rig.needsReframe(activity)) session.handoffSoon(now);
@@ -163,9 +170,9 @@ final class ActiveCinematic {
         if (pose == null) return null;
         if (rig != null) {
             rig.style(session.type());
-            pose = rig.apply(pose, session.focus(), session.take(), session.capturing());
-            if (pose == null || bobber != null && session.fishingView()
-                && (!rig.sees(pose, bobber) || !rig.sees(pose, Vec.ZERO))) return null;
+            Vec cast = session.fishingView() ? bobber : null;
+            pose = rig.apply(pose, session.focus(), session.take(), session.capturing(), cast);
+            if (pose == null) return null;
         }
         appliedCamera = camera;
         return pose;

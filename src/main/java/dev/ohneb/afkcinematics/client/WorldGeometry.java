@@ -2,9 +2,10 @@ package dev.ohneb.afkcinematics.client;
 
 import dev.ohneb.afkcinematics.core.Geometry;
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
-import dev.ohneb.afkcinematics.core.ViewQuality;
+import dev.ohneb.afkcinematics.core.scenery.ViewQuality;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -28,6 +29,7 @@ public final class WorldGeometry implements Geometry {
     private final ClientLevel level;
     private final Medium medium;
     private final WorldGeometry[] views;
+    private Vec renderedPlayer;
     private java.util.List<Mob> animals = java.util.List.of();
 
     public WorldGeometry(ClientLevel level) { this(level, false); }
@@ -76,12 +78,12 @@ public final class WorldGeometry implements Geometry {
         }
         if (animals.isEmpty()) return null;
         Mob animal = animals.get(probe % animals.size());
-        Vec focus = point(animal.position().add(0, animal.getBbHeight() * .55, 0));
-        double angle = Math.toRadians(bearing + probe * 137.5);
-        double radius = Math.clamp(animal.getBbWidth() * 5, 5, 9);
-        Vec camera = focus.add(new Vec(Math.sin(angle) * radius, .7, Math.cos(angle) * radius));
-        double quality = WorldScenery.quality(level, camera, focus, false, false);
-        if (quality < 4 || !clear(camera, camera) || !visible(camera, focus, .15)) return null;
+        var live = target(animal);
+        Vec focus = live.focus();
+        Vec camera = live.vantage(bearing, probe);
+        if (!clear(camera, camera) || !visible(camera, focus, .15)) return null;
+        double quality = WorldScenery.quality(level, Pose.lookingAt(camera, focus), false, false);
+        if (quality < 4) return null;
         return new Scene(focus, camera, Scene.Kind.WILDLIFE, quality,
             new Scene.Animal(animal.getId(), animal.getUUID(), species(animal)));
     }
@@ -90,13 +92,22 @@ public final class WorldGeometry implements Geometry {
         if (scene != null && scene.kind() == Scene.Kind.SLEEP)
             return frames(camera, scene.focus(), scene.focus(), 1.8, .6);
         if (scene == null || scene.animal() == null) return true;
-        if (!(level.getEntity(scene.animal().id()) instanceof Mob animal)
-            || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return false;
+        var live = wildlifeTarget(scene, camera);
+        return live != null && frames(camera, scene.focus(), live.center(), live.width(), live.height());
+    }
+
+    private static WildlifeTarget target(Mob animal) {
+        return new WildlifeTarget(point(animal.getBoundingBox().getCenter()), animal.getBbWidth(), animal.getBbHeight());
+    }
+
+    @Override public WildlifeTarget wildlifeTarget(Scene scene, Vec camera) {
+        if (scene == null || scene.animal() == null || !(level.getEntity(scene.animal().id()) instanceof Mob animal)
+            || !animal.getUUID().equals(scene.animal().uuid()) || !eligible(animal)) return null;
         var block = animal.blockPosition();
-        if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return false;
-        Vec center = point(animal.getBoundingBox().getCenter());
-        if (center.distance(scene.focus()) >= 2.5 || !visible(camera, center)) return false;
-        return frames(camera, scene.focus(), center, animal.getBbWidth(), animal.getBbHeight());
+        if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return null;
+        var live = target(animal);
+        if (live.center().distance(scene.focus()) >= 2.5 || !visible(camera, live.center())) return null;
+        return live;
     }
 
     private static boolean frames(Vec camera, Vec focus, Vec center, double width, double height) {
@@ -110,13 +121,33 @@ public final class WorldGeometry implements Geometry {
 
     @Override public double baseFov() { return Minecraft.getInstance().options.fov().get(); }
 
+    void renderedPlayer(Vec point) { forScene(null).renderedPlayer = point; }
+
+    @Override public Vec playerSubject(Vec original) {
+        Vec live = forScene(null).renderedPlayer;
+        return live == null ? original : live;
+    }
+
+    @Override public Vec[] playerTargets(Vec subject, boolean fullBody) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || player.level() != level) return Geometry.super.playerTargets(subject, fullBody);
+        // The subject is 65% of the way up the rendered body, which can differ
+        // from the latest tick position while the player floats in water.
+        double height = player.getBbHeight();
+        Vec eyes = subject.add(new Vec(0, player.getEyeHeight() - Projection.PLAYER_ANCHOR * height, 0));
+        if (!fullBody) return new Vec[]{subject, eyes};
+        // Check just above the feet so the padded sightline can clear the floor.
+        Vec shins = subject.add(new Vec(0, -.5 * height, 0));
+        return new Vec[]{subject, eyes, shins};
+    }
+
     @Override public double viewQuality(Pose view) {
         Vec point = view.position();
         BlockPos block = BlockPos.containing(point.x(), point.y(), point.z());
         if (!level.getChunkSource().hasChunk(block.getX() >> 4, block.getZ() >> 4)) return 0;
         var fluid = level.getFluidState(block);
         boolean water = fluid.is(FluidTags.WATER) && point.y() < block.getY() + fluid.getHeight(level, block);
-        return WorldScenery.quality(level, point, view.lookAhead(8), level.canSeeSky(block), water);
+        return WorldScenery.quality(level, view, level.canSeeSky(block), water);
     }
 
     @Override
@@ -187,6 +218,12 @@ public final class WorldGeometry implements Geometry {
         }
         return !fluid.isEmpty() && (medium == Medium.DRY || !fluid.is(FluidTags.WATER))
             && intersects(fluid.getShape(level, block), block, start, end, padding);
+    }
+
+    // Vanilla extends the ends of a clip just past grid planes. Check the same
+    // neighboring columns as a sightline before it reads any blocks.
+    static boolean loadedForClip(ClientLevel level, Vec3 start, Vec3 end) {
+        return new Bounds(new AABB(start, end)).loaded(level);
     }
 
     // Include owners of shapes such as moving pistons that extend into neighboring cells.

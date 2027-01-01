@@ -1,10 +1,10 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.core.CinematicConfig;
 import dev.ohneb.afkcinematics.core.Pose;
 import dev.ohneb.afkcinematics.core.Scene;
-import dev.ohneb.afkcinematics.core.Vec;
 import dev.ohneb.afkcinematics.core.Shot;
+import dev.ohneb.afkcinematics.core.Vec;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
@@ -35,18 +35,20 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
         configure(context);
         String capture = System.getProperty("afkcinematics.test.capture");
         String scene = System.getProperty("afkcinematics.test.scene", "forest");
+        int duration = Math.clamp(Integer.getInteger("afkcinematics.test.naturalSeconds", 40), 40, 3600);
         if (capture != null && !capture.matches("[a-z0-9-]+")) throw new IllegalArgumentException("Invalid capture label");
         if (capture != null && (scene.equals("walk") || scene.equals("stairs"))) {
-            TraversalCapture.run(context, capture, scene.equals("stairs"));
+            TraversalCapture.run(context, capture, scene.equals("stairs"), duration);
             return;
         }
         if (capture != null && (scene.equals("boat") || scene.equals("flight"))) {
             JourneyCapture.run(context, capture, scene.equals("boat"));
             return;
         }
-        if (capture != null && !List.of("forest", "plains", "cavern", "fishing").contains(scene))
+        if (capture != null && !List.of("forest", "plains", "cavern", "fishing", "player").contains(scene))
             throw new IllegalArgumentException("Unknown capture scene: " + scene);
         boolean fishing = capture != null && scene.equals("fishing");
+        boolean playerView = capture != null && scene.equals("player");
         Path root = Path.of(System.getProperty("afkcinematics.test.artifacts"));
         Path artifacts = capture == null ? root : root.resolve("cinematography-" + capture);
         var captures = new ArrayList<String>();
@@ -126,16 +128,18 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
                             ((java.util.Random)field.get(null)).setSeed(20261029);
                         } catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
                     }
-                    AfkCinematics.config().subject = CinematicConfig.Subject.SCENERY;
+                    var config = AfkCinematics.config();
+                    config.subject = playerView ? CinematicConfig.Subject.PLAYER : CinematicConfig.Subject.SCENERY;
                     String selectedShots = System.getProperty("afkcinematics.test.shots");
                     if (selectedShots != null) {
                         var choices = java.util.EnumSet.noneOf(Shot.Type.class);
                         for (String choice : selectedShots.split(",")) choices.add(Shot.Type.valueOf(choice));
-                        AfkCinematics.config().shots = choices;
+                        config.shots = choices;
+                        if (playerView) require(config.hasAfkShots(), "Select at least one player shot");
                     }
-                    AfkCinematics.config().pace = CinematicConfig.Pace.SHORT;
-                    AfkCinematics.config().hideHud = true;
-                    AfkCinematics.config().letterbox = true;
+                    config.pace = CinematicConfig.Pace.SHORT;
+                    config.hideHud = true;
+                    config.letterbox = true;
                     cameraTimings = new ArrayList<>();
                     recordingFrames = capture != null;
                     cameraStop = null;
@@ -155,8 +159,7 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
                     context.waitFor(client -> FishingActivity.hook(client.player, client.level) != null, 60);
                     manual(context);
                 } else start(context);
-                context.waitFor(client -> AfkCinematics.showing() && (fishing || AfkCinematics.scenery()), 200);
-                int duration = Math.clamp(Integer.getInteger("afkcinematics.test.naturalSeconds", 40), 40, 3600);
+                context.waitFor(client -> AfkCinematics.showing() && (fishing || playerView || AfkCinematics.scenery()), 200);
                 long started = System.nanoTime();
                 long lastReveal = started;
                 Shot previousShot = context.computeOnClient(client -> revealedShot);
@@ -165,9 +168,13 @@ public final class NaturalSceneGameTest implements FabricClientGameTest {
                 for (int tick = 0; System.nanoTime() - started < duration * 1_000_000_000L; tick++) {
                     Shot latestShot = context.computeOnClient(client -> {
                         require(AfkCinematics.showing(), "Natural scenery stopped unexpectedly: " + cameraStop);
-                        var point = WorldGeometry.point(camera(client).position());
-                        require(Scene.inRange(point, playerPose.position()) && new WorldGeometry(client.level, AfkCinematics.underwater()).clear(point, point),
-                            "Natural scenery left the validated camera range");
+                        var view = cameraPose(client);
+                        var point = view.position();
+                        var geometry = new WorldGeometry(client.level, AfkCinematics.underwater());
+                        if (playerView) geometry = geometry.forScene(null);
+                        require(Scene.inRange(point, playerPose.position()) && geometry.clear(point, point),
+                            "Natural camera left the validated range or clipped terrain");
+                        if (playerView) checkPlayerFrame(client, geometry, view);
                         require(WorldGeometry.point(client.player.position()).distance(playerPose.position()) < 0.0001
                             && client.player.getYRot() == playerPose.yaw() && client.player.getXRot() == playerPose.pitch(),
                             "Natural scenery changed the player pose");

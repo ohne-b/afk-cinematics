@@ -52,6 +52,7 @@ if (providers.gradleProperty("smokeTest").isPresent) {
     stonecutter.tasks.configureSource(sourceSets["smoke"])
     neoForge.mods { register("ohneb_afk_cinematics_smoke") { sourceSet(sourceSets["smoke"]) } }
     neoForge.runs.named("client") {
+        gameDirectory = file("build/run/smoke")
         systemProperty("afkcinematics.smoke.result", rootProject.file("artifacts/smoke-${project.name}.txt").absolutePath)
         providers.gradleProperty("sceneWorld").orNull?.let { systemProperty("afkcinematics.smoke.world", it) }
     }
@@ -82,13 +83,4 @@ tasks.processResources {
     exclude("ohneb_afk_cinematics.fabric.mixins.json")
 }
 
-tasks.jar {
-    dependsOn(":core:classes")
-    from(project(":core").layout.buildDirectory.dir("classes/java/main"))
-    from(rootProject.file("LICENSE.md"))
-}
-
-tasks.named<Jar>("sourcesJar") {
-    from(rootProject.file("core/src/main/java"))
-    from(rootProject.file("LICENSE.md"))
-}
+apply(from = rootProject.file("gradle/packaging.gradle.kts"))

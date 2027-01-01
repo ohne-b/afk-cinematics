@@ -1,10 +1,11 @@
 package dev.ohneb.afkcinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.ohneb.afkcinematics.mixin.KeyMappingAccess;
+import dev.ohneb.afkcinematics.mixin.input.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -45,11 +46,25 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
                 player.setGameMode(GameType.SURVIVAL);
                 floor(player);
                 player.getInventory().clearContent();
+                player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 12));
+                player.inventoryMenu.broadcastFullState();
+            });
+            context.waitFor(client -> client.player.onGround() && client.player.getMainHandItem().is(Items.SNOWBALL));
+            context.waitTicks(20);
+            mappedActions(context);
+            InputOwnershipChecks.run(context);
+            world.getServer().runOnServer(server -> {
+                var player = server.getPlayerList().getPlayers().getFirst();
+                require(player.getInventory().countItem(Items.SNOWBALL) == 12, "A mapped wake dropped or threw a snowball");
                 player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 32));
                 player.inventoryMenu.broadcastFullState();
             });
             context.waitFor(client -> client.player.onGround() && client.player.getInventory().countItem(Items.EMERALD) == 32);
-            context.waitTicks(20);
+            mappedDrops(context);
+            mappedToggle(context);
+            restoreSharedSprint(context);
+            controllerChat(context);
+            chatToggles(context);
             start(context);
             mouse(context, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
             var screen = context.computeOnClient(client -> {
@@ -304,11 +319,286 @@ public final class InputSafetyGameTest implements FabricClientGameTest {
             key(context, InputConstants.KEY_Q, InputConstants.PRESS);
             key(context, InputConstants.KEY_Q, InputConstants.RELEASE);
             context.waitFor(client -> client.player.getInventory().countItem(Items.EMERALD) == 31);
+            manual(context);
+            context.runOnClient(client -> KeyMapping.click(keyboardKey(InputConstants.KEY_Q)));
+            context.waitFor(client -> client.player.getInventory().countItem(Items.EMERALD) == 30, 20);
+            context.runOnClient(client -> require(AfkCinematics.manualControl(), "A mapped Drop ended manual control"));
             start(context);
         }
         context.runOnClient(client -> {
             require(!AfkCinematics.ownsCamera(), "Active disconnect retained a camera owner");
             focused = null;
         });
+    }
+
+    private static void mappedActions(ClientGameTestContext context) {
+        var drop = keyboardKey(InputConstants.KEY_Q);
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.click(drop);
+            CinematicInput.mouseMoved(2, 1);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> require(client.player.getInventory().countItem(Items.SNOWBALL) == 12,
+            "Mouse movement let a queued wake Drop through"));
+
+        var attack = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyAttack).afkCinematics$key());
+        var use = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keyUse).afkCinematics$key());
+        try {
+            context.runOnClient(client -> {
+                client.options.keyUse.setKey(drop);
+                KeyMapping.resetMapping();
+            });
+            start(context);
+            context.runOnClient(client -> {
+                client.options.keyDrop.setDown(true);
+                require(!AfkCinematics.ownsCamera(), "Direct Drop did not wake the camera");
+                client.options.keyUse.setDown(false);
+                KeyMapping.click(drop);
+                require(!client.options.keyDrop.consumeClick() && !client.options.keyUse.consumeClick(),
+                    "Releasing shared Use forgot the controller's Drop hold");
+                client.options.keyDrop.setDown(false);
+                client.options.keyUse.setDown(true);
+                require(client.options.keyUse.isDown(), "Releasing the owning Drop did not restore shared Use");
+                client.options.keyUse.setDown(false);
+            });
+            start(context);
+            context.runOnClient(client -> KeyMapping.click(drop));
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "Shared Drop did not wake the camera");
+                require(client.player.getInventory().countItem(Items.SNOWBALL) == 12, "A shared wake Drop triggered Use");
+                client.options.keyAttack.setKey(drop);
+                KeyMapping.resetMapping();
+            });
+            start(context);
+            context.runOnClient(client -> {
+                KeyMapping.set(drop, true);
+                KeyMapping.click(drop);
+            });
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                for (var binding : new KeyMapping[]{client.options.keyDrop, client.options.keyUse, client.options.keyAttack})
+                    require(!binding.isDown() && !binding.consumeClick(), "Shared controller hold activated " + binding.getName());
+                //? if >=26.3 {
+                /*require(!client.player.isSwinging(), "A shared controller hold started an attack");
+                *///?} else {
+                require(!client.player.swinging, "A shared controller hold started an attack");
+                //?}
+            });
+        } finally {
+            context.runOnClient(client -> {
+                KeyMapping.set(drop, false);
+                client.options.keyUse.setKey(use);
+                client.options.keyAttack.setKey(attack);
+                KeyMapping.resetMapping();
+            });
+        }
+
+        for (var action : new InputConstants.Key[]{attack, use}) {
+            start(context);
+            context.runOnClient(client -> KeyMapping.click(action));
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "A mapped tap did not wake the camera");
+                require(!CinematicInput.suppressed(action), "A mapped tap claimed the physical button");
+            });
+            start(context);
+            context.runOnClient(client -> {
+                KeyMapping.set(action, true);
+                KeyMapping.click(action);
+            });
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                require(!AfkCinematics.ownsCamera(), "A mapped hold did not wake the camera");
+                KeyMapping.set(action, false);
+                KeyMapping.set(action, true);
+                var binding = action.equals(use) ? client.options.keyUse : client.options.keyAttack;
+                require(binding.isDown(), "A mapped release did not restore " + binding.getName());
+                KeyMapping.set(action, false);
+            });
+        }
+    }
+
+    private static void mappedDrops(ClientGameTestContext context) {
+        var drop = keyboardKey(InputConstants.KEY_Q);
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.click(drop);
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            require(!AfkCinematics.ownsCamera(), "Queued Drop did not wake the camera");
+            require(!CinematicInput.suppressed(drop), "A click-only Drop stranded the physical key");
+            require(client.player.getInventory().countItem(Items.EMERALD) == 32, "Queued wake clicks dropped an item");
+        });
+
+        start(context);
+        context.runOnClient(client -> {
+            KeyMapping.set(drop, true);
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        tap(context, InputConstants.KEY_Q);
+        context.runOnClient(client -> {
+            require(!AfkCinematics.ownsCamera(), "Held Drop did not wake the camera");
+            KeyMapping.set(drop, true);
+            require(!client.options.keyDrop.isDown(), "A physical release forgot a held controller Drop");
+            focused = false;
+            KeyMapping.set(drop, false);
+            focused = true;
+            KeyMapping.releaseAll();
+            KeyMapping.setAll();
+            KeyMapping.set(drop, true);
+            require(!client.options.keyDrop.isDown(), "Restoring key states forgot a held controller Drop");
+            KeyMapping.click(drop);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            require(!client.options.keyDrop.isDown() && !client.options.keyDrop.consumeClick(), "Held Drop escaped suppression");
+            require(client.player.getInventory().countItem(Items.EMERALD) == 32, "Held wake clicks dropped an item");
+            KeyMapping.set(drop, false);
+            KeyMapping.set(drop, true);
+            KeyMapping.click(drop);
+            require(client.options.keyDrop.isDown() && client.options.keyDrop.consumeClick(), "A fresh mapped Drop was suppressed");
+            KeyMapping.set(drop, false);
+        });
+    }
+
+    private static void mappedToggle(ClientGameTestContext context) {
+        start(context);
+        context.runOnClient(client -> {
+            var use = client.options.keyUse;
+            boolean previous = client.options.toggleUse().get();
+            try {
+                client.options.toggleUse().set(true);
+                use.setDown(true);
+                require(!AfkCinematics.ownsCamera() && !use.isDown(), "Toggle Use escaped controller wake");
+                KeyMapping.resetToggleKeys();
+                use.setDown(true);
+                require(!use.isDown(), "Resetting toggles released the held controller button");
+                use.setDown(false);
+                use.setDown(true);
+                require(use.isDown(), "Toggle Use ignored a new press after the controller release");
+                use.setDown(false);
+                require(use.isDown(), "An ordinary release unlatched Toggle Use");
+            } finally {
+                KeyMapping.resetToggleKeys();
+                client.options.toggleUse().set(previous);
+            }
+        });
+    }
+
+    private static void restoreSharedSprint(ClientGameTestContext context) {
+        var oldKey = context.computeOnClient(client -> ((KeyMappingAccess)client.options.keySprint).afkCinematics$key());
+        boolean oldSprint = context.computeOnClient(client -> client.options.toggleSprint().get());
+        boolean oldChat = context.computeOnClient(client -> AfkCinematics.config().keepChat);
+        try {
+            context.runOnClient(client -> {
+                AfkCinematics.config().keepChat = true;
+                client.options.toggleSprint().set(true);
+                client.options.keySprint.setKey(keyboardKey(InputConstants.KEY_Q));
+                KeyMapping.resetMapping();
+                client.options.keySprint.setDown(true);
+                client.options.keySprint.setDown(false);
+                require(client.options.keySprint.isDown(), "Sprint did not latch before AFK");
+            });
+            start(context);
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> {
+                require(AfkCinematics.screen() == null && AfkCinematics.showing(), "Restoring Sprint woke the camera");
+                require(client.options.keySprint.isDown(), "A shared Drop binding swallowed Sprint restoration");
+                require(!client.options.keyDrop.isDown() && !client.options.keyDrop.consumeClick(),
+                    "Restoring Sprint activated Drop");
+            });
+        } finally {
+            context.runOnClient(client -> {
+                if (AfkCinematics.screen() instanceof ChatScreen) AfkCinematics.showScreen(null);
+                AfkCinematics.stop();
+                KeyMapping.resetToggleKeys();
+                client.options.toggleSprint().set(oldSprint);
+                client.options.keySprint.setKey(oldKey);
+                KeyMapping.resetMapping();
+                AfkCinematics.config().keepChat = oldChat;
+            });
+        }
+    }
+
+    private static void controllerChat(ClientGameTestContext context) {
+        manual(context);
+        context.runOnClient(client -> client.options.keyUp.setDown(true));
+        tap(context, InputConstants.KEY_T);
+        context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+        context.runOnClient(client -> {
+            require(!client.options.keyUp.isDown(), "Chat left mapped movement active");
+            client.options.keyUp.setDown(false);
+            client.options.keyLeft.setDown(true);
+        });
+        tap(context, InputConstants.KEY_ESCAPE);
+        context.runOnClient(client -> {
+            require(AfkCinematics.screen() == null && AfkCinematics.manualControl(), "Mapped movement interrupted chat");
+            client.options.keyUp.setDown(true);
+            require(client.options.keyUp.isDown(), "A mapped release in chat stranded movement");
+            client.options.keyUp.setDown(false);
+            client.options.keyLeft.setDown(true);
+            require(!client.options.keyLeft.isDown(), "Held movement started in chat leaked on close");
+            client.options.keyLeft.setDown(false);
+            client.options.keyLeft.setDown(true);
+            require(client.options.keyLeft.isDown(), "Releasing the chat hold did not restore movement");
+            client.options.keyLeft.setDown(false);
+            AfkCinematics.stop();
+        });
+    }
+
+    private static void chatToggles(ClientGameTestContext context) {
+        boolean crouch = context.computeOnClient(client -> client.options.toggleCrouch().get());
+        boolean sprint = context.computeOnClient(client -> client.options.toggleSprint().get());
+        try {
+            manual(context);
+            context.runOnClient(client -> {
+                client.options.toggleCrouch().set(true);
+                client.options.toggleSprint().set(true);
+                KeyMapping.resetToggleKeys();
+            });
+            tap(context, InputConstants.KEY_LSHIFT);
+            tap(context, InputConstants.KEY_LCONTROL);
+            context.runOnClient(client -> require(client.options.keyShift.isDown() && client.options.keySprint.isDown(),
+                "The control toggles did not latch"));
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> {
+                require(AfkCinematics.screen() == null && AfkCinematics.manualControl(), "Chat interrupted manual control");
+                require(client.options.keyShift.isDown() && client.options.keySprint.isDown(), "Chat lost a released toggle");
+            });
+            tap(context, InputConstants.KEY_LSHIFT);
+            tap(context, InputConstants.KEY_LCONTROL);
+            context.runOnClient(client -> require(!client.options.keyShift.isDown() && !client.options.keySprint.isDown(),
+                "Chat swallowed a fresh toggle press"));
+
+            key(context, InputConstants.KEY_LSHIFT, InputConstants.PRESS);
+            tap(context, InputConstants.KEY_T);
+            context.waitFor(client -> AfkCinematics.screen() instanceof ChatScreen, 10);
+            tap(context, InputConstants.KEY_ESCAPE);
+            context.runOnClient(client -> require(!client.options.keyShift.isDown()
+                && CinematicInput.suppressed(keyboardKey(InputConstants.KEY_LSHIFT)), "Chat restored a physically held toggle"));
+            key(context, InputConstants.KEY_LSHIFT, InputConstants.RELEASE);
+        } finally {
+            context.runOnClient(client -> {
+                if (AfkCinematics.screen() instanceof ChatScreen) AfkCinematics.showScreen(null);
+                KeyMapping.resetToggleKeys();
+                client.options.toggleCrouch().set(crouch);
+                client.options.toggleSprint().set(sprint);
+                AfkCinematics.stop();
+            });
+        }
+    }
+
+    private static void tap(ClientGameTestContext context, int key) {
+        key(context, key, InputConstants.PRESS);
+        key(context, key, InputConstants.RELEASE);
     }
 }

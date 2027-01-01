@@ -1,8 +1,8 @@
 package dev.ohneb.afkcinematics.smoke;
 
 import dev.ohneb.afkcinematics.client.AfkCinematics;
-import dev.ohneb.afkcinematics.client.SettingsScreen;
-import dev.ohneb.afkcinematics.core.CinematicConfig.Soundtrack;
+import dev.ohneb.afkcinematics.client.settings.SettingsScreen;
+import dev.ohneb.afkcinematics.core.config.CinematicConfig.Soundtrack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;

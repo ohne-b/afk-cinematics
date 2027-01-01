@@ -1,6 +1,7 @@
 package dev.ohneb.afkcinematics.client;
 
 import dev.ohneb.afkcinematics.core.Pose;
+import dev.ohneb.afkcinematics.core.Projection;
 import dev.ohneb.afkcinematics.core.Scene;
 import dev.ohneb.afkcinematics.core.Vec;
 import net.minecraft.client.Minecraft;
@@ -108,13 +109,17 @@ final class PlayerContext {
 
     Vec subject(float partial) {
         return new Vec(player.xOld + (player.getX() - player.xOld) * partial,
-            player.yOld + (player.getY() - player.yOld) * partial + player.getBbHeight() * .65,
+            player.yOld + (player.getY() - player.yOld) * partial + player.getBbHeight() * Projection.PLAYER_ANCHOR,
             player.zOld + (player.getZ() - player.zOld) * partial);
+    }
+
+    FishingHook liveCast(Scene.Kind previous) {
+        return FishingActivity.hook(player, world, previous == Scene.Kind.FISHING ? lastCast : null);
     }
 
     Scene.Kind activity(boolean manual, Scene.Kind previous) {
         boolean flying = player.isFallFlying() || player.getAbilities().flying;
-        if (!flying && FishingActivity.hook(player, world) != null) return Scene.Kind.FISHING;
+        if (!flying && liveCast(previous) != null) return Scene.Kind.FISHING;
         Entity mount = player.getVehicle();
         //? if >=1.21.2 {
         if (mount instanceof AbstractBoat) return Scene.Kind.BOAT;

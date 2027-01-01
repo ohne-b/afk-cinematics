@@ -1,6 +1,6 @@
 package dev.ohneb.afkcinematics.client;
 
-import dev.ohneb.afkcinematics.mixin.LensAccess;
+import dev.ohneb.afkcinematics.mixin.camera.LensAccess;
 import net.minecraft.client.Minecraft;
 
 /** Bounds the interpolated world lens before the renderer has calculated this frame's FOV. */
